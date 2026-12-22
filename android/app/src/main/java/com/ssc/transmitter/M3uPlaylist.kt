@@ -1,17 +1,21 @@
 package com.ssc.transmitter
 
-/**
- * Small, dependency-free M3U/M3U8 codec.
- *
- * Paths are relative to the selected SAF music-folder root. This keeps exported
- * playlists portable when the same folder tree is selected again on Android.
- */
+/** Portable M3U/M3U8 codec; paths are relative to the selected music-folder root. */
 internal object M3uPlaylist {
-    data class Entry(
-        val path: String,
-        val title: String? = null,
-        val durationMs: Long? = null
-    )
+    data class Item(
+        val uri: String,
+        val name: String,
+        val title: String,
+        val durationMs: Long,
+        val folderPath: String
+    ) {
+        companion object {
+            fun from(track: Track) = Item(track.uri.toString(), track.name, track.title,
+                track.durationMs, track.folderPath)
+        }
+    }
+
+    data class Entry(val path: String, val title: String? = null, val durationMs: Long? = null)
 
     fun parse(text: String): List<Entry> {
         val entries = mutableListOf<Entry>()
@@ -38,29 +42,28 @@ internal object M3uPlaylist {
         return entries
     }
 
-    fun encode(tracks: List<Track>): String = buildString {
+    fun encode(items: List<Item>): String = buildString {
         appendLine("#EXTM3U")
-        tracks.forEach { track ->
-            val durationSeconds = if (track.durationMs > 0L) track.durationMs / 1000L else -1L
+        items.forEach { item ->
+            val durationSeconds = if (item.durationMs > 0L) item.durationMs / 1000L else -1L
             append("#EXTINF:")
             append(durationSeconds)
             append(',')
-            appendLine(track.title.ifBlank { track.name })
-            val relative = listOf(track.folderPath, track.name)
-                .filter { it.isNotBlank() }.joinToString("/")
-            appendLine(relative)
+            appendLine(item.title.ifBlank { item.name })
+            appendLine(listOf(item.folderPath, item.name)
+                .filter { it.isNotBlank() }.joinToString("/"))
         }
     }
 
-    fun resolve(entries: List<Entry>, tracks: List<Track>): List<Track> {
-        val byUri = tracks.associateBy { it.uri.toString() }
-        val byPath = tracks.associateBy { normalizePath(it.folderPath, it.name) }
-        val resolved = mutableListOf<Track>()
+    fun resolve(entries: List<Entry>, items: List<Item>): List<Item> {
+        val byUri = items.associateBy { it.uri }
+        val byPath = items.associateBy { normalizePath(it.folderPath, it.name) }
+        val resolved = mutableListOf<Item>()
         val seen = HashSet<String>()
         entries.forEach { entry ->
             val path = entry.path.trim()
-            val track = byUri[path] ?: byPath[normalizePath(path)]
-            if (track != null && seen.add(track.uri.toString())) resolved += track
+            val item = byUri[path] ?: byPath[normalizePath(path)]
+            if (item != null && seen.add(item.uri)) resolved += item
         }
         return resolved
     }
