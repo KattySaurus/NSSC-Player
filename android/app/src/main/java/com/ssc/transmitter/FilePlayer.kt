@@ -45,7 +45,8 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
     /** Ring-buffer fill percentage for the status screen. */
     val bufferFillPct: Int
         get() = synchronized(ringLock) {
-            if (ring.isEmpty()) 0 else ringCount * 100 / ring.size
+            val capacity = if (directInt32) intRing.size else ring.size
+            if (capacity == 0) 0 else ringCount * 100 / capacity
         }
     /** Invoked once from the decode thread on natural end-of-file (no loop). */
     @Volatile var onFinished: (() -> Unit)? = null
@@ -281,8 +282,10 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
             srcChannels = channels
             resampler.reset()
             val ringSamples = targetRate * 2 * RING_SECONDS
-            ring = FloatArray(ringSamples)
-            intRing = IntArray(ringSamples)
+            // Allocate only the active representation. A dual 8-second float +
+            // int ring wastes ~6 MB on 96 kHz playback without improving resilience.
+            ring = if (directInt32) FloatArray(0) else FloatArray(ringSamples)
+            intRing = if (directInt32) IntArray(ringSamples) else IntArray(0)
             val flacBits = containerFlacBits ?: inspectedFormat?.bitsPerSample ?: readContainerBitDepth(uri, mime) ?: 16
             flac24Bit = flacBits == 24 && channels in 1..2
             directInt32 = flac24Bit && sampleRate == targetRateHz
@@ -342,6 +345,7 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
         resampler.reset()
         val ringSamples = targetRate * 2 * RING_SECONDS
         ring = FloatArray(ringSamples)
+        intRing = IntArray(0)
         ringWrite = 0; ringRead = 0; ringCount = 0
         ringPrimed = false
         pcmSamplesWritten = 0
@@ -721,12 +725,6 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
                         ringPrimed = false
                         diagnostic("PCM ring starved; rebuffering before resuming playback")
                     }
-                    // If priming was slow but one full frame is available, start
-                    // now and continue with the normal short steady-state wait.
-                    if (!ringPrimed && ringCount >= dst.size) {
-                        ringPrimed = true
-                        fullFrameReady = true
-                    }
                     break
                 }
                 try {
@@ -799,7 +797,6 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
                         ringPrimed = false
                         diagnostic("Signed-24 PCM ring starved; rebuffering before resuming playback")
                     }
-                    if (!ringPrimed && ringCount >= dst.size) { ringPrimed = true; fullFrameReady = true }
                     break
                 }
                 try { ringLock.wait(remaining / 1_000_000L, (remaining % 1_000_000L).toInt()) }
