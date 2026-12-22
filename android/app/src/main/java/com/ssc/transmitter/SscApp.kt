@@ -85,7 +85,10 @@ class SscApp : Application() {
     val a2dp: A2dpSource by lazy {
         A2dpSource(hci, this, { logBus.log(it) }, { logBus.status(it) })
     }
-    val player: FilePlayer by lazy { FilePlayer(this).apply { onDiagnostic = { logBus.log("Playback: $it") } } }
+    val player: FilePlayer by lazy { FilePlayer(this).apply {
+        onDiagnostic = { logBus.log("Playback: $it") }
+        peqProcessor = PeqStore.loadActiveProcessor(this@SscApp, targetRate)
+    } }
     val btstackFound = CopyOnWriteArrayList<BtstackBackend.DiscoveredDevice>()
     @Volatile var bluetoothFlowStatus: String = "Waiting for USB Bluetooth adapter"
     @Volatile var bluetoothScanActive: Boolean = false

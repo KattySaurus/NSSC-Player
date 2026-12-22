@@ -21,7 +21,6 @@ import java.nio.ByteOrder
  *
  * V1 limitations (documented):
  *  - mono is duplicated, >2 channels take the first two
- *  - no EQ
  */
 class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSink {
 
@@ -35,6 +34,8 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
     @Volatile var targetRate = 48000
     /** Digital playback gain applied to decoded PCM before SSC encoding (0..100%). */
     @Volatile var volumePercent = 100
+    /** Standalone PEQ stage, applied after PCM leaves the decode ring. */
+    @Volatile var peqProcessor: PeqProcessor? = null
     @Volatile var looping = true
     /** Routed into persistent playback diagnostics by SscApp. */
     @Volatile var onDiagnostic: ((String) -> Unit)? = null
@@ -238,6 +239,8 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
     @Synchronized fun open(uri: Uri, targetRateHz: Int, startPositionMs: Long = 0L, inspectedFormat: SourceFormat? = null) {
         close()
         targetRate = targetRateHz
+        peqProcessor?.setSampleRate(targetRateHz)
+        peqProcessor?.reset()
         fileName = queryName(uri)
         eof = false
         naturalEof = false
@@ -676,7 +679,6 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
 
     /** Shared blocking read of one 864-stereo-sample frame. */
     private fun readFrameSamples(dst: FloatArray): Boolean {
-        val gain = volumePercent.coerceIn(0, 100) / 100.0f
         var delivered = false
         var notifyFinished = false
         synchronized(ringLock) {
@@ -699,7 +701,7 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
                     // dropping it; zero-pad only the unused end of this frame.
                     val available = ringCount
                     for (i in 0 until available) {
-                        dst[i] = ring[ringRead] * gain
+                        dst[i] = ring[ringRead]
                         ringRead = (ringRead + 1) % ring.size
                     }
                     for (i in available until dst.size) dst[i] = 0f
@@ -736,7 +738,7 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
             }
             if (fullFrameReady) {
                 for (i in dst.indices) {
-                    dst[i] = ring[ringRead] * gain
+                    dst[i] = ring[ringRead]
                     ringRead = (ringRead + 1) % ring.size
                 }
                 ringCount -= dst.size
@@ -748,7 +750,18 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
         if (notifyFinished) {
             try { onFinished?.invoke() } catch (_: Exception) {}
         }
+        if (delivered) {
+            val processor = peqProcessor
+            if (processor != null) processor.process(dst, volumePercent, targetRate)
+            else applyPcmVolume(dst, volumePercent)
+        }
         return delivered
+    }
+
+    private fun applyPcmVolume(samples: FloatArray, percent: Int) {
+        val gain = percent.coerceIn(0, 100) / 100.0f
+        if (gain == 1.0f) return
+        for (i in samples.indices) samples[i] *= gain
     }
 
     /** 24-bit FLAC can be staged as signed 24-bit PCM, with or without sample-rate conversion. */
@@ -766,7 +779,6 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
             }
             return true
         }
-        val gain = volumePercent.coerceIn(0, 100) / 100.0
         var delivered = false
         var notifyFinished = false
         synchronized(ringLock) {
@@ -782,7 +794,7 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
                 if (terminal && ringCount < dst.size) {
                     val available = ringCount
                     for (i in 0 until available) {
-                        dst[i] = (intRing[ringRead] * gain).toLong().coerceIn(-8388608L, 8388607L).toInt()
+                        dst[i] = intRing[ringRead]
                         ringRead = (ringRead + 1) % intRing.size
                     }
                     for (i in available until dst.size) dst[i] = 0
@@ -804,13 +816,23 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
             }
             if (fullFrameReady) {
                 for (i in dst.indices) {
-                    dst[i] = (intRing[ringRead] * gain).toLong().coerceIn(-8388608L, 8388607L).toInt()
+                    dst[i] = intRing[ringRead]
                     ringRead = (ringRead + 1) % intRing.size
                 }
                 ringCount -= dst.size; pcmSamplesRead += dst.size.toLong(); ringLock.notifyAll(); delivered = true
             }
         }
         if (notifyFinished) { try { onFinished?.invoke() } catch (_: Exception) {} }
+        if (delivered) {
+            val processor = peqProcessor
+            if (processor != null) processor.processInt24(dst, volumePercent, targetRate)
+            else {
+                val gain = volumePercent.coerceIn(0, 100) / 100.0
+                if (gain != 1.0) for (i in dst.indices) {
+                    dst[i] = (dst[i] * gain).toLong().coerceIn(-8388608L, 8388607L).toInt()
+                }
+            }
+        }
         return delivered
     }
 

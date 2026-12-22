@@ -1,3 +1,0 @@
-[submodule "upstream/btstack"]
-	path = upstream/btstack
-	url = https://github.com/bluekitchen/btstack.git
