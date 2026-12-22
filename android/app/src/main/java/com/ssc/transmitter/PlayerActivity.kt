@@ -411,7 +411,7 @@ class PlayerActivity : AppCompatActivity() {
                     it.readText()
                 } ?: throw java.io.IOException("Could not open playlist")
                 if (text.length > 2_000_000) throw java.io.IOException("Playlist is too large (2 MB limit)")
-                val items = libraryTracks.map(M3uPlaylist.Item::from)
+                val items = libraryTracks.map { M3uPlaylist.Item.from(it) }
                 val tracksByUri = libraryTracks.associateBy { it.uri.toString() }
                 val resolved = M3uPlaylist.resolve(M3uPlaylist.parse(text), items)
                     .mapNotNull { tracksByUri[it.uri] }
@@ -446,7 +446,7 @@ class PlayerActivity : AppCompatActivity() {
                 Toast.makeText(this, "There are no queued tracks to export", Toast.LENGTH_SHORT).show()
                 return
             }
-            val text = M3uPlaylist.encode(tracks.map(M3uPlaylist.Item::from))
+            val text = M3uPlaylist.encode(tracks.map { M3uPlaylist.Item.from(it) })
             contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use {
                 it.write(text)
             } ?: throw java.io.IOException("Could not create playlist file")

@@ -57,29 +57,36 @@ class PlaybackQueue<T>(
                 cursor = items.indexOfFirst { keyOf(it) == keyOf(selected) }
             }
             ShuffleScope.LIBRARY -> {
-                val shuffled = eligible.shuffled(random)
-                val first = shuffled.first()
                 val manualKeys = queued.map { keyOf(it) }.toSet()
+                // Do not choose a manually queued item as the random current
+                // track, or it would play twice (current, then queued).
+                val shuffled = eligible.filterNot { keyOf(it) in manualKeys }.shuffled(random)
+                val first = shuffled.firstOrNull() ?: queued.firstOrNull() ?: selected
+                val manualAfterCurrent = queued.filterNot { keyOf(it) == keyOf(first) }
                 items += first
-                items.addAll(queued)
-                items.addAll(shuffled.filter {
-                    keyOf(it) != keyOf(first) && keyOf(it) !in manualKeys
-                })
+                items.addAll(manualAfterCurrent)
+                items.addAll(shuffled.filter { keyOf(it) != keyOf(first) })
                 cursor = 0
             }
             ShuffleScope.FOLDER -> {
-                items += selected
-                items.addAll(queued)
-                val manualKeys = queued.map { keyOf(it) }.toSet()
+                val first = eligible.filterNot { candidate ->
+                    queued.any { keyOf(it) == keyOf(candidate) }
+                }.shuffled(random).firstOrNull() ?: selected
+                val manualAfterCurrent = queued.filterNot { keyOf(it) == keyOf(first) }
+                val manualKeys = manualAfterCurrent.map { keyOf(it) }.toSet()
+                items += first
+                items.addAll(manualAfterCurrent)
                 items.addAll(eligible.filter {
-                    keyOf(it) != keyOf(selected) && keyOf(it) !in manualKeys
+                    keyOf(it) != keyOf(first) && keyOf(it) !in manualKeys
                 }.shuffled(random))
                 cursor = 0
             }
         }
         activeScope = scope
         manualBoundaryIndex = if (scope == ShuffleScope.OFF) -1
-            else cursor + 1 + queued.size
+            else cursor + 1 + (if (scope == ShuffleScope.LIBRARY) queued.count {
+                keyOf(it) != keyOf(items.first())
+            } else queued.count { keyOf(it) != keyOf(items.first()) })
         return current()
     }
 
@@ -107,7 +114,7 @@ class PlaybackQueue<T>(
         })
         cursor = 0
         activeScope = ShuffleScope.FOLDER
-        manualBoundaryIndex = cursor + 1 + queued.size
+        manualBoundaryIndex = cursor + 1 + queued.count { keyOf(it) != keyOf(first) }
         return current()
     }
 
