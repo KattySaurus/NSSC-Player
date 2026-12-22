@@ -27,7 +27,9 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
 
     companion object {
         const val FRAME_INT16S = SscEncoder.FRAME_INPUT_INT16S // 1728
-        const val RING_SECONDS = 3
+        // Keep enough decoded audio to absorb transient storage/decoder scheduling
+        // stalls without changing the SSC encoder clock or negotiated stream format.
+        const val RING_SECONDS = 8
     }
 
     @Volatile var targetRate = 48000
@@ -293,7 +295,11 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
             running = true
             val initialSkip = (positionBaseMs * sampleRate / 1000L).coerceAtLeast(0L)
             diagnostic("Using bundled libFLAC decoder: $fileName, mime=$mime, STREAMINFO=${flacBits}-bit, source=$sampleRate Hz/$channels channels, seek=${positionBaseMs}ms, path=${if (directInt32) "direct signed-24" else if (flac24Bit) "SoXR -> signed-24 staging" else "libFLAC integer -> float/resampler"}, SSC input=${if (targetRateHz == 96000) "24-bit UHQ" else "24-to-16-bit HiFi"}")
-            decodeThread = Thread({ decodeFlacLoop(uri, initialSkip) }, "flac-decode").apply {
+            decodeThread = Thread({
+                try { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_MORE_FAVORABLE) }
+                catch (_: Exception) {}
+                decodeFlacLoop(uri, initialSkip)
+            }, "flac-decode").apply {
                 isDaemon = true
                 start()
             }
@@ -344,7 +350,11 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
         extractor = ex
         codec = cd
         running = true
-        decodeThread = Thread({ decodeLoop(ex, cd) }, "file-decode").apply { isDaemon = true; start() }
+        decodeThread = Thread({
+            try { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_MORE_FAVORABLE) }
+            catch (_: Exception) {}
+            decodeLoop(ex, cd)
+        }, "file-decode").apply { isDaemon = true; start() }
     }
 
     @Synchronized fun close() {
@@ -703,8 +713,16 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
                 }
                 val remaining = deadline - System.nanoTime()
                 if (remaining <= 0L) {
+                    // Once a stream has starved, return to the larger startup
+                    // prebuffer instead of repeatedly emitting isolated frames
+                    // from a nearly empty ring. The sender pauses its RTP clock
+                    // until this buffer has recovered.
+                    if (ringPrimed) {
+                        ringPrimed = false
+                        diagnostic("PCM ring starved; rebuffering before resuming playback")
+                    }
                     // If priming was slow but one full frame is available, start
-                    // now and switch to the short starvation timeout thereafter.
+                    // now and continue with the normal short steady-state wait.
                     if (!ringPrimed && ringCount >= dst.size) {
                         ringPrimed = true
                         fullFrameReady = true
@@ -777,6 +795,10 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
                 if (ringCount >= required) { if (!ringPrimed) ringPrimed = true; fullFrameReady = true; break }
                 val remaining = deadline - System.nanoTime()
                 if (remaining <= 0L) {
+                    if (ringPrimed) {
+                        ringPrimed = false
+                        diagnostic("Signed-24 PCM ring starved; rebuffering before resuming playback")
+                    }
                     if (!ringPrimed && ringCount >= dst.size) { ringPrimed = true; fullFrameReady = true }
                     break
                 }
