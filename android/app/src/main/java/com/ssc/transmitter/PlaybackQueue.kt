@@ -111,7 +111,7 @@ class PlaybackQueue<T>(
     @Synchronized
     fun skipTo(index: Int): T? {
         if (index !in items.indices) return null
-        val manualBoundary = cursor + manualUpcomingCount + 1
+        val manualBoundary = if (cursor < 0) manualUpcomingCount else cursor + manualUpcomingCount + 1
         cursor = index
         manualUpcomingCount = (manualBoundary - cursor - 1)
             .coerceIn(0, items.size - cursor - 1)
