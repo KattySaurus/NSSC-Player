@@ -782,10 +782,12 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
             try { onFinished?.invoke() } catch (_: Exception) {}
         }
         if (delivered) {
+            // ReplayGain is track-level preamp: apply it before the PEQ cascade
+            // and master volume, matching the conventional processing order.
+            applyReplayGain(dst)
             val processor = peqProcessor
             if (processor != null) processor.process(dst, volumePercent, targetRate)
             else applyPcmVolume(dst, volumePercent)
-            applyReplayGain(dst)
         }
         return delivered
     }
@@ -887,18 +889,18 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
         }
         if (notifyFinished) { try { onFinished?.invoke() } catch (_: Exception) {} }
         if (delivered) {
+            val replayGain = replayGainDb
+            if (replayGain.isFinite() && kotlin.math.abs(replayGain) >= 0.001f) {
+                val gain = Math.pow(10.0, replayGain.toDouble() / 20.0)
+                for (i in dst.indices) {
+                    dst[i] = (dst[i] * gain).toLong().coerceIn(-8388608L, 8388607L).toInt()
+                }
+            }
             val processor = peqProcessor
             if (processor != null) processor.processInt24(dst, volumePercent, targetRate)
             else {
                 val gain = volumePercent.coerceIn(0, 100) / 100.0
                 if (gain != 1.0) for (i in dst.indices) {
-                    dst[i] = (dst[i] * gain).toLong().coerceIn(-8388608L, 8388607L).toInt()
-                }
-            }
-            val replayGain = replayGainDb
-            if (replayGain.isFinite() && kotlin.math.abs(replayGain) >= 0.001f) {
-                val gain = Math.pow(10.0, replayGain.toDouble() / 20.0)
-                for (i in dst.indices) {
                     dst[i] = (dst[i] * gain).toLong().coerceIn(-8388608L, 8388607L).toInt()
                 }
             }
