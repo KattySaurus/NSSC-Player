@@ -601,7 +601,7 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun setVolume(value: Int) {
-        // Phone media keys and earbud AVRCP volume keys adjust PCM gain; no absolute-volume negotiation.
+        // Earbud AVRCP volume keys adjust PCM gain; no AVRCP absolute-volume negotiation.
         volumePercent = value.coerceIn(0, 100)
         player.volumePercent = volumePercent
         prefs.edit().putInt("volumePercent", volumePercent).apply()
