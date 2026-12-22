@@ -24,3 +24,6 @@ The PEQ stage runs on decoded stereo PCM after the existing decode/ring-buffer p
 Imported presets are stored locally. Users can activate, disable, or delete a preset; individual bands cannot be edited in NSSC.
 
 Imported preset files are parsed locally; NSSC stores the parsed profile in app-private preferences and does not upload the selected file.
+
+
+The parser validates every active filter before saving; unsupported filter types and malformed lines fail the entire import with a line/band-specific error.
