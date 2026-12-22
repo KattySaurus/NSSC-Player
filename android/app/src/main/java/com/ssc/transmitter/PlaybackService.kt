@@ -97,7 +97,7 @@ class PlaybackService : Service() {
 
         val app = application as SscApp
         val initialVolume = getSharedPreferences("ssc_transmitter", MODE_PRIVATE)
-            .getInt("volumePercent", 30).coerceIn(0, 100)
+            .getInt("volumePercent", 100).coerceIn(0, 100)
         // Match the remote-volume scale to Android's actual music-stream notch count.
         // NSSC's PCM stream bypasses Android's local mixer, so the MediaSession remote
         // volume provider bridges system keys/UI to NSSC's digital gain.

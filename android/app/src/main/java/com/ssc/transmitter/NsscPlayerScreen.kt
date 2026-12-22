@@ -49,7 +49,7 @@ data class PlayerUiState(
     val isPlaying: Boolean = false,
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
-    val volumePercent: Int = 30,
+    val volumePercent: Int = 100,
     val sourceSpecs: String = "",
     val libraryName: String = "No music folder selected",
     val scanning: Boolean = false,
