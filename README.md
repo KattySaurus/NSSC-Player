@@ -34,7 +34,7 @@ Development has primarily used a REDMAGIC 11S Pro, a Realtek RTL8761BU USB Bluet
 
 ## Install
 
-1. Download **NSSC-Player-v0.8.0.apk** from the [v0.8.0 release](https://github.com/KattySaurus/NSSC-Player/releases/tag/v0.8.0).
+1. Download the latest stable APK from [GitHub Releases](https://github.com/KattySaurus/NSSC-Player/releases). Avoid development builds unless you are specifically testing them.
 2. Install the APK. Android may ask you to allow installs from your browser or file manager.
 3. Connect the USB Bluetooth adapter using a suitable USB-C OTG adapter.
 4. Open NSSC Player and grant USB access when prompted.
