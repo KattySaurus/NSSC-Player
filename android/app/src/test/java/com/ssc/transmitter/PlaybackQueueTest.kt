@@ -23,23 +23,48 @@ class PlaybackQueueTest {
 
     private fun queue() = PlaybackQueue<TestTrack>({ it.id }, { it.folder })
 
-    @Test fun shuffleAllUsesEveryLibraryTrackExactlyOnceInOneQueue() {
+    @Test fun shuffleAllStartsWithOneRandomTrackThenHonoursManualQueue() {
         val queue = queue()
         val first = queue.start(tracks, 0, ShuffleScope.LIBRARY, Random(41))
-
         assertNotNull(first)
-        val order = queue.snapshot()
-        assertEquals(tracks.size, order.size)
-        assertEquals(tracks.map { it.id }.toSet(), order.map { it.id }.toSet())
-        assertEquals(tracks.size, order.map { it.id }.distinct().size)
 
-        // The queue is consumed continuously; it does not restart or switch
-        // to a per-playlist round-robin when the current track finishes.
-        val played = mutableListOf(first!!.id)
+        val automaticBeforeQueue = queue.upcomingSnapshot().map { it.id }.toSet()
+        val manualA = tracks.first { it.id != first!!.id }
+        val manualB = tracks.first { it.id != first.id && it.id != manualA.id }
+        queue.enqueue(manualA)
+        queue.enqueue(manualB)
+
+        assertEquals(listOf(manualA.id, manualB.id),
+            queue.upcomingSnapshot().take(2).map { it.id })
+        assertEquals(2, queue.manualUpcomingCount())
+        assertEquals(false, queue.upcomingSnapshot().drop(2)
+            .any { it.id == manualA.id || it.id == manualB.id })
+
+        val played = mutableListOf(first.id)
         while (true) played += queue.next()?.id ?: break
         assertEquals(tracks.size, played.size)
         assertEquals(tracks.map { it.id }.toSet(), played.toSet())
+        assertEquals(automaticBeforeQueue - setOf(manualA.id, manualB.id),
+            played.drop(1).drop(2).toSet())
         assertNull(queue.next())
+    }
+
+    @Test fun manualQueueCountSurvivesRestoreAndDecrementsAsItemsPlay() {
+        val queue = queue()
+        queue.start(tracks, 0, ShuffleScope.LIBRARY, Random(12))
+        queue.enqueue(tracks[3])
+        queue.enqueue(tracks[5])
+        val saved = queue.snapshot()
+        val cursor = queue.currentIndex()
+        val manualCount = queue.manualUpcomingCount()
+
+        val restored = queue()
+        restored.restore(saved, cursor, ShuffleScope.LIBRARY, manualCount)
+        assertEquals(2, restored.manualUpcomingCount())
+        assertEquals("b1", restored.next()?.id)
+        assertEquals(1, restored.manualUpcomingCount())
+        assertEquals("c1", restored.next()?.id)
+        assertEquals(0, restored.manualUpcomingCount())
     }
 
     @Test fun folderShuffleIncludesNestedTracksAndExcludesSiblingFolders() {
