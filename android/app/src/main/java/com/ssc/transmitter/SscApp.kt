@@ -104,6 +104,10 @@ class SscApp : Application() {
             },
             { state ->
                 btstackStatus = state
+                if (state.contains("scan complete", ignoreCase = true)) {
+                    bluetoothScanActive = false
+                    bluetoothFlowStatus = "Found ${btstackFound.size} device(s) · names may still be resolving"
+                }
                 logBus.status("BTstack: $state")
                 logBus.log("BTstack state: $state")
             })

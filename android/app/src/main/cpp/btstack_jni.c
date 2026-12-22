@@ -648,7 +648,11 @@ static void hci_event_handler(uint8_t packet_type, uint16_t channel, uint8_t *pa
     } else if (event == GAP_EVENT_INQUIRY_COMPLETE) {
         g_inquiry_complete = 1;
         g_remote_name_active = 0;
-        nssc_log("BTstack inquiry complete; resolving names for discovered devices");
+        nssc_log("BTstack inquiry complete; device list is ready, resolving missing names in background");
+        // Discovery is complete. Publish this immediately so the UI can stop
+        // its scan indicator; remote-name requests continue asynchronously and
+        // update the existing device rows as each name arrives.
+        java_state("scan complete; resolving device names in background");
         start_next_remote_name_request();
     } else if (event == HCI_EVENT_REMOTE_NAME_REQUEST_COMPLETE && size >= 257) {
         uint8_t status = hci_event_remote_name_request_complete_get_status(packet);
