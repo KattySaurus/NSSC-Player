@@ -10,6 +10,7 @@ import android.content.Intent
 import android.graphics.BitmapFactory
 import android.media.MediaMetadata
 import android.media.MediaMetadataRetriever
+import android.media.AudioManager
 import android.media.VolumeProvider
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
@@ -76,7 +77,8 @@ class PlaybackService : Service() {
     private lateinit var session: MediaSession
     private lateinit var notificationManager: NotificationManager
     private var volumeProvider: VolumeProvider? = null
-    private var systemVolumePercent = 30
+    private var systemVolumeStep = 15
+    private var maxSystemVolumeStep = 15
     private var wakeLock: PowerManager.WakeLock? = null
     private var title = "NSSC"
     private var artist = "USB SSC Player"
@@ -96,16 +98,25 @@ class PlaybackService : Service() {
         val app = application as SscApp
         val initialVolume = getSharedPreferences("ssc_transmitter", MODE_PRIVATE)
             .getInt("volumePercent", 30).coerceIn(0, 100)
-        systemVolumePercent = initialVolume
-        volumeProvider = object : VolumeProvider(VOLUME_CONTROL_ABSOLUTE, 100, initialVolume) {
-            override fun onSetVolumeTo(volume: Int) { applySystemVolume(volume) }
+        // Match the remote-volume scale to Android's actual music-stream notch count.
+        // NSSC's PCM stream bypasses Android's local mixer, so the MediaSession remote
+        // volume provider bridges system keys/UI to NSSC's digital gain.
+        maxSystemVolumeStep = getSystemService(AudioManager::class.java)
+            .getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        systemVolumeStep = VolumeScale.percentToStep(initialVolume, maxSystemVolumeStep)
+        volumeProvider = object : VolumeProvider(
+            VOLUME_CONTROL_ABSOLUTE, maxSystemVolumeStep, systemVolumeStep
+        ) {
+            override fun onSetVolumeTo(volume: Int) {
+                applySystemVolumeStep(volume)
+            }
             override fun onAdjustVolume(direction: Int) {
-                val delta = when (direction) {
-                    android.media.AudioManager.ADJUST_RAISE -> 10
-                    android.media.AudioManager.ADJUST_LOWER -> -10
-                    else -> 0
+                val next = when (direction) {
+                    AudioManager.ADJUST_RAISE -> systemVolumeStep + 1
+                    AudioManager.ADJUST_LOWER -> systemVolumeStep - 1
+                    else -> systemVolumeStep
                 }
-                applySystemVolume(systemVolumePercent + delta)
+                applySystemVolumeStep(next)
             }
         }
 
@@ -280,6 +291,12 @@ class PlaybackService : Service() {
             .putExtra(EXTRA_COMMAND, command))
     }
 
+    private fun applySystemVolumeStep(step: Int) {
+        val safeStep = step.coerceIn(0, maxSystemVolumeStep)
+        systemVolumeStep = safeStep
+        applySystemVolume(VolumeScale.stepToPercent(safeStep, maxSystemVolumeStep))
+    }
+
     private fun applySystemVolume(value: Int) {
         val percent = value.coerceIn(0, 100)
         syncVolume(percent)
@@ -294,8 +311,8 @@ class PlaybackService : Service() {
 
     private fun syncVolume(percent: Int) {
         val safe = percent.coerceIn(0, 100)
-        systemVolumePercent = safe
-        volumeProvider?.setCurrentVolume(safe)
+        systemVolumeStep = VolumeScale.percentToStep(safe, maxSystemVolumeStep)
+        volumeProvider?.setCurrentVolume(systemVolumeStep)
     }
 
     private fun acquirePlaybackWakeLock() {

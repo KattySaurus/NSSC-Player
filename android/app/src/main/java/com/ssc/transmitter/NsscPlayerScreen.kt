@@ -31,6 +31,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 
 private val NsscBackground = Color(0xFF0D0F12)
 private val NsscSurface = Color(0xFF171A20)
@@ -307,8 +308,25 @@ private fun NowPlayingScreen(
             }
         }
         Spacer(Modifier.height(6.dp))
-        Text("Use the volume controls on your earbuds to adjust listening volume.",
-            color = NsscMuted, fontSize = 12.sp)
+        Row(
+            Modifier.fillMaxWidth().padding(top = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("PLAYER VOLUME", color = NsscMuted, fontSize = 10.sp,
+                fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp,
+                modifier = Modifier.weight(1f))
+            Text("${state.volumePercent.coerceIn(0, 100)}%",
+                color = NsscText, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        }
+        Slider(
+            value = state.volumePercent.coerceIn(0, 100) / 100f,
+            onValueChange = { onVolume((it * 100f).roundToInt()) },
+            valueRange = 0f..1f,
+            colors = SliderDefaults.colors(
+                thumbColor = NsscAccent,
+                activeTrackColor = NsscAccent
+            )
+        )
         if (state.sourceSpecs.isNotBlank()) {
             Text(state.sourceSpecs, color = NsscMuted, fontSize = 11.sp)
         }

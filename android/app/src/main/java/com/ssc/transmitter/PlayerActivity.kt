@@ -40,7 +40,7 @@ class PlayerActivity : AppCompatActivity() {
     private var absoluteVolumeActive = false
     private var currentFolder = ""
     private var sourceSpecs = ""
-    private var volumePercent = 30
+    private var volumePercent = 100
     private var scanGeneration = 0
     private var lastSessionPersistAtMs = 0L
     private val artworkExecutor = Executors.newFixedThreadPool(4) { runnable ->
