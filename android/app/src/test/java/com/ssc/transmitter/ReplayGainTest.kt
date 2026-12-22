@@ -13,6 +13,11 @@ class ReplayGainTest {
         ))!!
         assertEquals(-4.0f, result.gainDb, 0.01f)
         assertEquals(1.25f, result.peak!!, 0.001f)
+        val peakLimited = ReplayGainReader.fromComments(listOf(
+            "REPLAYGAIN_TRACK_GAIN=+2.0 dB",
+            "REPLAYGAIN_TRACK_PEAK=1.25"
+        ))!!
+        assertEquals(-1.94f, peakLimited.gainDb, 0.02f)
     }
 
     @Test fun fallsBackToAlbumGainWhenTrackGainIsMissing() {

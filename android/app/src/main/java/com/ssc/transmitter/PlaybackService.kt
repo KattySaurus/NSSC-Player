@@ -88,7 +88,7 @@ class PlaybackService : Service() {
     private lateinit var session: MediaSession
     private lateinit var notificationManager: NotificationManager
     private var volumeProvider: VolumeProvider? = null
-    private var systemVolumeStep = 15
+    @Volatile private var systemVolumeStep = 15
     private var maxSystemVolumeStep = 15
     private var wakeLock: PowerManager.WakeLock? = null
     private var title = "NSSC"

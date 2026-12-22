@@ -3,10 +3,7 @@ package com.ssc.transmitter
 import android.content.Context
 import android.net.Uri
 import java.io.BufferedInputStream
-import java.io.ByteArrayInputStream
-import java.io.DataInputStream
 import java.io.InputStream
-import java.nio.charset.Charset
 import kotlin.math.log10
 import kotlin.math.min
 
