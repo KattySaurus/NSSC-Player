@@ -61,9 +61,12 @@ object PeqParser {
                 // (types 0/1, gain=0). They have no audible effect, so omit them.
                 // Non-neutral LP/HP and band-pass filters are rejected rather than
                 // approximated as a different filter response.
-                if (type in 0..2) {
+                if (type == 0 || type == 1) {
                     if (gain == 0.0) continue
-                    throw IllegalArgumentException("Band ${j + 1} in '$name' uses an unsupported Poweramp low-pass, high-pass or band-pass filter.")
+                    throw IllegalArgumentException("Band ${j + 1} in '$name' uses a non-neutral Poweramp low-pass/high-pass tone filter, which NSSC cannot reproduce.")
+                }
+                if (type == 2) {
+                    throw IllegalArgumentException("Band ${j + 1} in '$name' uses a Poweramp band-pass filter, which NSSC does not support.")
                 }
                 val kind = when (type) {
                     3 -> PeqFilter.Kind.PEAK
@@ -131,6 +134,12 @@ object PeqParser {
         if (!frequency.isFinite() || frequency !in 10.0..20000.0) throw IllegalArgumentException("$label: frequency must be 10–20000 Hz.")
         if (!gain.isFinite() || gain !in -24.0..24.0) throw IllegalArgumentException("$label: gain must be -24 to +24 dB.")
         if (!q.isFinite() || q !in 0.1..18.0) throw IllegalArgumentException("$label: Q must be 0.1–18.")
+        if (kind != PeqFilter.Kind.PEAK) {
+            val a = 10.0.pow(gain / 40.0)
+            val shelfTerm = (a + 1.0 / a) * (1.0 / q - 1.0) + 2.0
+            if (!shelfTerm.isFinite() || shelfTerm <= 0.0)
+                throw IllegalArgumentException("$label: this shelf gain/Q combination is outside the supported stable filter range.")
+        }
         return PeqFilter(kind, frequency, gain, q, channels)
     }
 }
@@ -223,7 +232,7 @@ class PeqProcessor(profile: PeqProfile, sampleRate: Int) {
                 1.0 + alpha/a, -2.0*c, 1.0-alpha/a
             )
             PeqFilter.Kind.LOW_SHELF, PeqFilter.Kind.HIGH_SHELF -> {
-                val slope = f.q.coerceIn(0.1, 1.0)
+                val slope = f.q
                 val sa = s / 2.0 * sqrt((a + 1.0/a) * (1.0/slope - 1.0) + 2.0)
                 val beta = 2.0 * sqrt(a) * sa
                 if (f.kind == PeqFilter.Kind.LOW_SHELF) doubleArrayOf(
