@@ -33,6 +33,7 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
         // Reads now block until data or a terminal state; a 200 ms deadline caused false underruns.
         private const val STARTUP_BUFFER_MS = 750L
         private const val WAIT_LOG_INTERVAL_MS = 5_000L
+        private const val MAX_PCM_STALL_MS = 15_000L
     }
 
     @Volatile var targetRate = 48000
@@ -253,6 +254,7 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
         eof = false
         naturalEof = false
         finishNotified = false
+        decoderStallNotified = false
 
         val ex = MediaExtractor()
         ex.setDataSource(context, uri, null)
@@ -696,6 +698,7 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
     private fun readFrameSamples(dst: FloatArray): Boolean {
         var delivered = false
         var notifyFinished = false
+        var decoderStallMessage: String? = null
         synchronized(ringLock) {
             // Prime before starting. After that, wait for PCM instead of turning
             // normal Android scheduling jitter into repeated RTP-clock resets.
@@ -738,11 +741,20 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
                 }
                 if (waitingSinceNs == 0L) waitingSinceNs = System.nanoTime()
                 val now = System.nanoTime()
-                if (now - waitingSinceNs >= WAIT_LOG_INTERVAL_MS * 1_000_000L &&
+                val waitedMs = (now - waitingSinceNs) / 1_000_000L
+                if (waitedMs >= WAIT_LOG_INTERVAL_MS &&
                     now - lastWaitLogNs >= WAIT_LOG_INTERVAL_MS * 1_000_000L) {
                     lastWaitLogNs = now
                     diagnostic("Waiting for decoder PCM: fill=" + (ringCount * 100 / ring.size) +
                         "% eof=" + eof + " running=" + running)
+                }
+                if (waitedMs >= MAX_PCM_STALL_MS && !decoderStallNotified) {
+                    decoderStallNotified = true
+                    decoderStallMessage = "Decoder produced no PCM for " + MAX_PCM_STALL_MS + " ms"
+                    diagnostic(decoderStallMessage!!)
+                    running = false
+                    eof = true
+                    ringLock.notifyAll()
                 }
                 try {
                     // Timed only for diagnostics; this is not a starvation deadline.
@@ -762,6 +774,9 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
                 ringLock.notifyAll()
                 delivered = true
             }
+        }
+        if (decoderStallMessage != null) {
+            try { onError?.invoke(decoderStallMessage!!) } catch (_: Exception) {}
         }
         if (notifyFinished) {
             try { onFinished?.invoke() } catch (_: Exception) {}
@@ -805,6 +820,7 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
         }
         var delivered = false
         var notifyFinished = false
+        var decoderStallMessage: String? = null
         synchronized(ringLock) {
             val primeSamples = minOf(intRing.size,
                 (targetRate.toLong() * 2L * STARTUP_BUFFER_MS / 1_000L).toInt())
@@ -839,11 +855,21 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
                 }
                 if (waitingSinceNs == 0L) waitingSinceNs = System.nanoTime()
                 val now = System.nanoTime()
-                if (now - waitingSinceNs >= WAIT_LOG_INTERVAL_MS * 1_000_000L &&
+                val waitedMs = (now - waitingSinceNs) / 1_000_000L
+                if (waitedMs >= WAIT_LOG_INTERVAL_MS &&
                     now - lastWaitLogNs >= WAIT_LOG_INTERVAL_MS * 1_000_000L) {
                     lastWaitLogNs = now
                     diagnostic("Waiting for signed-24 decoder PCM: fill=" +
                         (ringCount * 100 / intRing.size) + "% eof=" + eof + " running=" + running)
+                }
+                if (waitedMs >= MAX_PCM_STALL_MS && !decoderStallNotified) {
+                    decoderStallNotified = true
+                    decoderStallMessage = "Signed-24 decoder produced no PCM for " +
+                        MAX_PCM_STALL_MS + " ms"
+                    diagnostic(decoderStallMessage!!)
+                    running = false
+                    eof = true
+                    ringLock.notifyAll()
                 }
                 try { ringLock.wait(250L) }
                 catch (_: InterruptedException) { Thread.currentThread().interrupt(); break }
@@ -855,6 +881,9 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
                 }
                 ringCount -= dst.size; pcmSamplesRead += dst.size.toLong(); ringLock.notifyAll(); delivered = true
             }
+        }
+        if (decoderStallMessage != null) {
+            try { onError?.invoke(decoderStallMessage!!) } catch (_: Exception) {}
         }
         if (notifyFinished) { try { onFinished?.invoke() } catch (_: Exception) {} }
         if (delivered) {
