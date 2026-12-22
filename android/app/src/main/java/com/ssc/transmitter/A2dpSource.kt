@@ -184,13 +184,15 @@ class A2dpSource(
     private val inquiryNames = linkedMapOf<String, String>()
     private val inquiryNameQueue = ArrayDeque<Pair<String, ByteArray>>()
     private var inquiryNameInFlight = false
+    private var inquiryInitialResultsDelivered = false
 
-    fun inquiry(durationUnits: Int = 5, callback: (List<DiscoveredDevice>) -> Unit) {
+    fun inquiry(durationUnits: Int = 4, callback: (List<DiscoveredDevice>) -> Unit) {
         inquiryCallback = callback
         inquiryFound.clear()
         inquiryNames.clear()
         inquiryNameQueue.clear()
         inquiryNameInFlight = false
+        inquiryInitialResultsDelivered = false
         val params = GENERAL_INQUIRY_LAP + byteArrayOf(durationUnits.toByte(), 0)
         hci.sendCommand(0x01, 0x0001, params) // OP_INQUIRY 0x0401
         onStatus("inquiring...")
@@ -202,6 +204,7 @@ class A2dpSource(
         inquiryFound.clear()
         inquiryNameQueue.clear()
         inquiryNameInFlight = false
+        inquiryInitialResultsDelivered = false
     }
 
     private fun addInquiryAddress(addressWire: ByteArray) {
@@ -238,7 +241,20 @@ class A2dpSource(
             if (inquiryNames[address].isNullOrBlank()) inquiryNameQueue.addLast(address to wire)
         }
         onLog("Inquiry radio phase complete: ${inquiryFound.size} device(s), ${inquiryNames.size} EIR name(s); resolving ${inquiryNameQueue.size} remaining")
+        onStatus("inquiry complete; resolving device names in background")
+        // Return the discovered addresses immediately. The same callback is
+        // refreshed as names arrive, so the UI never waits for serial name lookups.
+        notifyInquiryResults()
+        inquiryInitialResultsDelivered = true
         requestNextInquiryName()
+    }
+
+    private fun notifyInquiryResults() {
+        val callback = inquiryCallback ?: return
+        val result = inquiryFound.keys.map { address ->
+            DiscoveredDevice(address, inquiryNames[address])
+        }
+        btExecutor.execute { callback(result) }
     }
 
     private fun requestNextInquiryName() {
@@ -415,6 +431,7 @@ class A2dpSource(
                         if (name.isNotBlank()) inquiryNames[address] = name
                     }
                     onLog("Remote name: $address -> ${inquiryNames[address] ?: "unavailable"}")
+                    if (inquiryInitialResultsDelivered) notifyInquiryResults()
                 }
                 requestNextInquiryName()
             }
