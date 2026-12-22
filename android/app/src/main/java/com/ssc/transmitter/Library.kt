@@ -20,7 +20,9 @@ data class Track(
     var largeArt: Bitmap? = null,
     @Volatile var thumbnailArtLoaded: Boolean = false,
     @Volatile var largeArtLoaded: Boolean = false,
-    val folderPath: String = ""
+    val folderPath: String = "",
+    val replayGainDb: Float? = null,
+    val replayGainPeak: Float? = null
 )
 
 /**
@@ -185,7 +187,11 @@ object Library {
         } finally {
             try { mmr.release() } catch (_: Exception) {}
         }
-        return Track(uri, name, title, artist, album, duration, folderPath = folderPath)
+        val replayGain = ReplayGainReader.read(context, uri, name)
+        return Track(uri, name, title, artist, album, duration,
+            folderPath = folderPath,
+            replayGainDb = replayGain?.gainDb,
+            replayGainPeak = replayGain?.peak)
     }
 
     /** Size-specific artwork loader. Call from a worker thread. */

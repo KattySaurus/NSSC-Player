@@ -514,6 +514,8 @@ class PlayerActivity : AppCompatActivity() {
             val mode = a2dp.mode
             player.close()
             player.onError = decoderErrorListener
+            player.replayGainDb = if (prefs.getBoolean("replayGainEnabled", true))
+                track.replayGainDb ?: 0f else 0f
             player.open(track.uri, mode.sampleRate, positionMs, format)
             player.looping = false
             a2dp.pcmSource = player
@@ -533,6 +535,7 @@ class PlayerActivity : AppCompatActivity() {
                 append(track.name.substringAfterLast('.', "AUDIO").uppercase())
                 append(" · ${format.bitsPerSample}-bit · ${"%.1f".format(format.sampleRate / 1000.0)} kHz")
                 if (averageKbps > 0) append(" · $averageKbps kbps")
+                track.replayGainDb?.let { append(" · ReplayGain " + "%.1f dB".format(it)) }
             }
             PlaybackService.publishTrack(this, track.title, track.artist, track.album,
                 track.durationMs, track.uri.toString(), positionMs)

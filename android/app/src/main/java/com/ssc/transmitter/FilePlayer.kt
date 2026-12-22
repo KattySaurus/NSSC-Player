@@ -38,6 +38,8 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
     @Volatile var targetRate = 48000
     /** Digital playback gain applied to decoded PCM before SSC encoding (0..100%). */
     @Volatile var volumePercent = 100
+    /** Per-track ReplayGain correction in dB; zero disables gain adjustment. */
+    @Volatile var replayGainDb = 0f
     /** Standalone PEQ stage, applied after PCM leaves the decode ring. */
     @Volatile var peqProcessor: PeqProcessor? = null
     @Volatile var looping = true
@@ -768,8 +770,16 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
             val processor = peqProcessor
             if (processor != null) processor.process(dst, volumePercent, targetRate)
             else applyPcmVolume(dst, volumePercent)
+            applyReplayGain(dst)
         }
         return delivered
+    }
+
+    private fun applyReplayGain(samples: FloatArray) {
+        val db = replayGainDb
+        if (!db.isFinite() || kotlin.math.abs(db) < 0.001f) return
+        val gain = Math.pow(10.0, db.toDouble() / 20.0).toFloat()
+        for (i in samples.indices) samples[i] = (samples[i] * gain).coerceIn(-1f, 1f)
     }
 
     private fun applyPcmVolume(samples: FloatArray, percent: Int) {
@@ -853,6 +863,13 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
             else {
                 val gain = volumePercent.coerceIn(0, 100) / 100.0
                 if (gain != 1.0) for (i in dst.indices) {
+                    dst[i] = (dst[i] * gain).toLong().coerceIn(-8388608L, 8388607L).toInt()
+                }
+            }
+            val replayGain = replayGainDb
+            if (replayGain.isFinite() && kotlin.math.abs(replayGain) >= 0.001f) {
+                val gain = Math.pow(10.0, replayGain.toDouble() / 20.0)
+                for (i in dst.indices) {
                     dst[i] = (dst[i] * gain).toLong().coerceIn(-8388608L, 8388607L).toInt()
                 }
             }
