@@ -84,9 +84,7 @@ class PlaybackQueue<T>(
         }
         activeScope = scope
         manualBoundaryIndex = if (scope == ShuffleScope.OFF) -1
-            else cursor + 1 + (if (scope == ShuffleScope.LIBRARY) queued.count {
-                keyOf(it) != keyOf(items.first())
-            } else queued.count { keyOf(it) != keyOf(items.first()) })
+            else cursor + 1 + queued.count { keyOf(it) != keyOf(items.first()) }
         return current()
     }
 

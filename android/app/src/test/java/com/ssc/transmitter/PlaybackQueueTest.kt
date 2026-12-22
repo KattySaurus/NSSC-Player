@@ -82,6 +82,19 @@ class PlaybackQueueTest {
             .any { it.id == "b1" || it.id == "c1" })
     }
 
+    @Test fun shuffleNeverRepeatsAQueuedTrackAsTheRandomCurrentTrack() {
+        val queue = queue()
+        queue.start(tracks, 0, ShuffleScope.OFF)
+        queue.enqueue(tracks[3])
+        queue.enqueue(tracks[5])
+
+        val current = queue.start(tracks, 0, ShuffleScope.LIBRARY, Random(91))!!
+        assertNotEquals("b1", current.id)
+        assertNotEquals("c1", current.id)
+        assertEquals(listOf("b1", "c1"), queue.upcomingSnapshot().take(2).map { it.id })
+        assertEquals(tracks.size, queue.snapshot().map { it.id }.toSet().size)
+    }
+
     @Test fun previousFromAutomaticTrackDoesNotReclassifyHistoryAsManual() {
         val queue = queue()
         queue.start(tracks, 0, ShuffleScope.LIBRARY, Random(7))

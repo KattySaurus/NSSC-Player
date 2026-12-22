@@ -405,14 +405,15 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun importM3u(uri: Uri) {
+        val availableTracks = libraryTracks.toList()
         Thread({
             try {
                 val text = contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use {
                     it.readText()
                 } ?: throw java.io.IOException("Could not open playlist")
                 if (text.length > 2_000_000) throw java.io.IOException("Playlist is too large (2 MB limit)")
-                val items = libraryTracks.map { M3uPlaylist.Item.from(it) }
-                val tracksByUri = libraryTracks.associateBy { it.uri.toString() }
+                val items = availableTracks.map { M3uPlaylist.Item.from(it) }
+                val tracksByUri = availableTracks.associateBy { it.uri.toString() }
                 val resolved = M3uPlaylist.resolve(M3uPlaylist.parse(text), items)
                     .mapNotNull { tracksByUri[it.uri] }
                 runOnUiThread {

@@ -483,7 +483,7 @@ private fun LibraryScreen(
                     Text("Import M3U")
                 }
                 OutlinedButton(onClick = onExportPlaylist, modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(12.dp), enabled = state.queueSize > 0) {
+                    shape = RoundedCornerShape(12.dp), enabled = state.queueSize > 0 || state.currentTrack != null) {
                     Icon(Icons.Rounded.FileUpload, null)
                     Spacer(Modifier.width(6.dp))
                     Text("Export queue")
