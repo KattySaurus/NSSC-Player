@@ -67,6 +67,21 @@ class PlaybackQueueTest {
         assertEquals(0, restored.manualUpcomingCount())
     }
 
+    @Test fun shuffleAllPreservesItemsQueuedBeforeShuffleIsEnabled() {
+        val queue = queue()
+        queue.start(tracks, 0, ShuffleScope.OFF)
+        queue.enqueue(tracks[3])
+        queue.enqueue(tracks[5])
+        assertEquals(listOf("a2", "a3", "b1", "b2", "c1", "nested1", "sibling", "b1", "c1"),
+            queue.upcomingSnapshot().map { it.id })
+
+        val first = queue.start(tracks, 0, ShuffleScope.LIBRARY, Random(91))
+        assertNotNull(first)
+        assertEquals(listOf("b1", "c1"), queue.upcomingSnapshot().take(2).map { it.id })
+        assertEquals(false, queue.upcomingSnapshot().drop(2)
+            .any { it.id == "b1" || it.id == "c1" })
+    }
+
     @Test fun previousFromAutomaticTrackDoesNotReclassifyHistoryAsManual() {
         val queue = queue()
         queue.start(tracks, 0, ShuffleScope.LIBRARY, Random(7))
