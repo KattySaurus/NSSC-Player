@@ -1,0 +1,34 @@
+# Maintainer release procedure
+
+## One-time signing setup
+
+Stable APKs must use the same persistent signing key for every public release. Do not use the ephemeral GitHub Actions debug keystore for public releases.
+
+Create a dedicated Android upload/release keystore locally and keep a secure offline backup. Never commit the keystore or its passwords.
+
+Add these repository Actions secrets:
+
+- `NSSC_RELEASE_KEYSTORE_BASE64`: base64-encoded keystore file.
+- `NSSC_RELEASE_STORE_PASSWORD`: keystore password.
+- `NSSC_RELEASE_KEY_ALIAS`: key alias.
+- `NSSC_RELEASE_KEY_PASSWORD`: key password.
+
+Example encoding command (run locally; do not paste the resulting value into an issue or chat):
+
+```sh
+base64 -w 0 nssc-release.jks
+```
+
+On macOS, use `base64 < nssc-release.jks | tr -d '\n'`.
+
+The release workflow refuses to publish a tagged release if any signing secret is missing. Development branch builds continue to use the debug signing key.
+
+## Publishing v0.8.0 or a later version
+
+1. Confirm the full history has been rewritten and scanned for personal information and secrets.
+2. Confirm the intended source commit is the default branch and CI tests pass.
+3. Create and push an annotated tag, for example `v0.8.0`.
+4. The tag workflow runs unit tests, builds a release-signed APK, verifies required native libraries, calculates SHA-256, and creates a GitHub Release.
+5. Check the release asset and verify its signature/checksum before announcing it.
+
+The first stable-key release will not install over development APKs signed with a different ephemeral debug key. Users may need to uninstall the development build first; this removes app-private settings and queue state. Once installed from the stable release, subsequent updates can install in place with the same signing key and a higher version code.
