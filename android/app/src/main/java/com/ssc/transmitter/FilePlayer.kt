@@ -281,14 +281,14 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
             srcRate = sampleRate
             srcChannels = channels
             resampler.reset()
+            val flacBits = containerFlacBits ?: inspectedFormat?.bitsPerSample ?: readContainerBitDepth(uri, mime) ?: 16
+            flac24Bit = flacBits == 24 && channels in 1..2
+            directInt32 = flac24Bit && sampleRate == targetRateHz
             val ringSamples = targetRate * 2 * RING_SECONDS
             // Allocate only the active representation. A dual 8-second float +
             // int ring wastes ~6 MB on 96 kHz playback without improving resilience.
             ring = if (directInt32) FloatArray(0) else FloatArray(ringSamples)
             intRing = if (directInt32) IntArray(ringSamples) else IntArray(0)
-            val flacBits = containerFlacBits ?: inspectedFormat?.bitsPerSample ?: readContainerBitDepth(uri, mime) ?: 16
-            flac24Bit = flacBits == 24 && channels in 1..2
-            directInt32 = flac24Bit && sampleRate == targetRateHz
             ringWrite = 0; ringRead = 0; ringCount = 0
             ringPrimed = false
             pcmSamplesWritten = 0
