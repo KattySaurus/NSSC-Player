@@ -23,4 +23,24 @@ class PeqParserTest {
         try { PeqParser.parse("bad.json", json); fail("expected unsupported type") }
         catch (e: IllegalArgumentException) { assertTrue(e.message!!.contains("unsupported")) }
     }
+
+    @Test fun skipsNeutralPowerampTonePlaceholders() {
+        val json = """[{"name":"Tone placeholders","preamp":0,"parametric":true,"bands":[
+            {"type":0,"channels":0,"frequency":90,"q":0,"gain":0,"color":0},
+            {"type":1,"channels":0,"frequency":10000,"q":0,"gain":0,"color":0},
+            {"type":3,"channels":0,"frequency":1000,"q":1,"gain":2,"color":0}
+        ]}]"""
+        val p = PeqParser.parse("tone.json", json).single()
+        assertEquals(1, p.filters.size)
+        assertEquals(PeqFilter.Kind.PEAK, p.filters.single().kind)
+    }
+
+    @Test fun rejectsPowerampBandPassEvenAtZeroGain() {
+        val json = """[{"name":"Band pass","preamp":0,"parametric":true,"bands":[
+            {"type":2,"channels":0,"frequency":1000,"q":1,"gain":0,"color":0}
+        ]}]"""
+        try { PeqParser.parse("bandpass.json", json); fail("expected unsupported band-pass") }
+        catch (e: IllegalArgumentException) { assertTrue(e.message!!.contains("band-pass")) }
+    }
+
 }

@@ -262,7 +262,6 @@ class PeqProcessor(profile: PeqProfile, sampleRate: Int) {
         setSampleRate(sampleRate)
         val chain = stages
         val volume = volumePercent.coerceIn(0, 100) / 100.0
-        if (volume == 0.0) { samples.fill(0f); return }
         for (i in samples.indices step 2) {
             val ri = i + 1
             var l = samples[i].toDouble() * preamp
@@ -280,7 +279,6 @@ class PeqProcessor(profile: PeqProfile, sampleRate: Int) {
         setSampleRate(sampleRate)
         val chain = stages
         val volume = volumePercent.coerceIn(0, 100) / 100.0
-        if (volume == 0.0) { samples.fill(0); return }
         for (i in samples.indices step 2) {
             val ri = i + 1
             var l = samples[i].toDouble()/8388608.0 * preamp
