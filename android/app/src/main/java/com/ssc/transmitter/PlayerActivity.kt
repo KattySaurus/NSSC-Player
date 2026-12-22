@@ -41,6 +41,7 @@ class PlayerActivity : AppCompatActivity() {
     private var currentFolder = ""
     private var sourceSpecs = ""
     private var volumePercent = 100
+    private var replayGainEnabled = true
     private var scanGeneration = 0
     private var lastSessionPersistAtMs = 0L
     private val artworkExecutor = Executors.newFixedThreadPool(4) { runnable ->
@@ -167,6 +168,7 @@ class PlayerActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         volumePercent = prefs.getInt("volumePercent", 100).coerceIn(0, 100)
+        replayGainEnabled = prefs.getBoolean("replayGainEnabled", true)
         player.volumePercent = volumePercent
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
@@ -186,6 +188,7 @@ class PlayerActivity : AppCompatActivity() {
                     onNext = ::nextTrack,
                     onSeek = ::seekTo,
                     onVolume = ::setVolume,
+                    onReplayGainChange = ::setReplayGainEnabled,
                     onPickFolder = { folderPicker.launch(null) },
                     onRescan = { libraryUri?.let(::scanLibrary) },
                     onImportPlaylist = { importPlaylistPicker.launch(arrayOf("audio/x-mpegurl", "audio/mpegurl", "audio/x-m3u", "text/plain")) },
@@ -280,6 +283,7 @@ class PlayerActivity : AppCompatActivity() {
             positionMs = if (player.isPlaying) player.positionMs else pausedPositionMs,
             durationMs = currentTrack?.durationMs ?: 0L,
             volumePercent = volumePercent,
+            replayGainEnabled = replayGainEnabled,
             sourceSpecs = sourceSpecs,
             libraryName = libraryUri?.lastPathSegment?.substringAfterLast(':') ?: "No music folder selected",
             scanning = ui.value.scanning,
@@ -514,8 +518,7 @@ class PlayerActivity : AppCompatActivity() {
             val mode = a2dp.mode
             player.close()
             player.onError = decoderErrorListener
-            player.replayGainDb = if (prefs.getBoolean("replayGainEnabled", true))
-                track.replayGainDb ?: 0f else 0f
+            player.replayGainDb = if (replayGainEnabled) track.replayGainDb ?: 0f else 0f
             player.open(track.uri, mode.sampleRate, positionMs, format)
             player.looping = false
             a2dp.pcmSource = player
@@ -535,7 +538,9 @@ class PlayerActivity : AppCompatActivity() {
                 append(track.name.substringAfterLast('.', "AUDIO").uppercase())
                 append(" · ${format.bitsPerSample}-bit · ${"%.1f".format(format.sampleRate / 1000.0)} kHz")
                 if (averageKbps > 0) append(" · $averageKbps kbps")
-                track.replayGainDb?.let { append(" · ReplayGain " + "%.1f dB".format(it)) }
+                if (replayGainEnabled) track.replayGainDb?.let {
+                    append(" · ReplayGain " + "%.1f dB".format(it))
+                }
             }
             PlaybackService.publishTrack(this, track.title, track.artist, track.album,
                 track.durationMs, track.uri.toString(), positionMs)
@@ -727,6 +732,14 @@ class PlayerActivity : AppCompatActivity() {
         volumePercent = value.coerceIn(0, 100)
         player.volumePercent = volumePercent
         prefs.edit().putInt("volumePercent", volumePercent).apply()
+        refreshUi()
+    }
+
+    private fun setReplayGainEnabled(enabled: Boolean) {
+        replayGainEnabled = enabled
+        prefs.edit().putBoolean("replayGainEnabled", enabled).apply()
+        player.replayGainDb = if (enabled) currentTrack?.replayGainDb ?: 0f else 0f
+        app.logBus.log("ReplayGain " + if (enabled) "enabled" else "disabled")
         refreshUi()
     }
 

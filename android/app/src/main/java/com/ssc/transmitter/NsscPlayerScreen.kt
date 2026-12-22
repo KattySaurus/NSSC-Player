@@ -50,6 +50,7 @@ data class PlayerUiState(
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
     val volumePercent: Int = 100,
+    val replayGainEnabled: Boolean = true,
     val sourceSpecs: String = "",
     val libraryName: String = "No music folder selected",
     val scanning: Boolean = false,
@@ -95,6 +96,7 @@ fun NsscPlayerScreen(
     onNext: () -> Unit,
     onSeek: (Long) -> Unit,
     onVolume: (Int) -> Unit,
+    onReplayGainChange: (Boolean) -> Unit,
     onPickFolder: () -> Unit,
     onRescan: () -> Unit,
     onImportPlaylist: () -> Unit,
@@ -149,7 +151,7 @@ fun NsscPlayerScreen(
             TopBar(state, onEqualizer, onSettings, onSleepTimer)
             when (state.tab) {
                 PlayerTab.NOW_PLAYING -> NowPlayingScreen(
-                    state, onPlayPause, onPrevious, onNext, onSeek, onVolume,
+                    state, onPlayPause, onPrevious, onNext, onSeek, onVolume, onReplayGainChange,
                     onTabChange, onRemoveQueuedTrack, onMoveQueuedTrack
                 )
                 PlayerTab.LIBRARY -> LibraryScreen(
@@ -230,6 +232,7 @@ private fun NowPlayingScreen(
     onNext: () -> Unit,
     onSeek: (Long) -> Unit,
     onVolume: (Int) -> Unit,
+    onReplayGainChange: (Boolean) -> Unit,
     onTabChange: (PlayerTab) -> Unit,
     onRemoveQueuedTrack: (Int) -> Unit,
     onMoveQueuedTrack: (Int, Int) -> Unit
@@ -353,6 +356,15 @@ private fun NowPlayingScreen(
                 activeTrackColor = NsscAccent
             )
         )
+        Row(
+            Modifier.fillMaxWidth().padding(top = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("REPLAYGAIN", color = NsscMuted, fontSize = 10.sp,
+                fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp,
+                modifier = Modifier.weight(1f))
+            Switch(checked = state.replayGainEnabled, onCheckedChange = onReplayGainChange)
+        }
         if (state.sourceSpecs.isNotBlank()) {
             Text(state.sourceSpecs, color = NsscMuted, fontSize = 11.sp)
         }
