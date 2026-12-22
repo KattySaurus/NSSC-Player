@@ -30,7 +30,7 @@ The release workflow refuses to publish a tagged release if any signing secret i
 1. Confirm the full history has been rewritten and scanned for personal information and secrets.
 2. Confirm the intended source commit is the default branch and CI tests pass.
 3. Create and push an annotated tag, for example `v0.8.0`.
-4. The tag workflow runs unit tests, builds a release-signed APK, verifies required native libraries, calculates SHA-256, and creates a GitHub Release.
-5. Check the release asset and verify its signature/checksum before announcing it.
+4. The tag workflow runs unit tests, builds a release-signed APK, verifies its APK signature and required native libraries, calculates SHA-256, and creates a GitHub Release.
+5. Check the release asset, confirm the signing certificate is the expected persistent certificate, and verify the published SHA-256 before announcing it.
 
 The first stable-key release will not install over development APKs signed with a different ephemeral debug key. Users may need to uninstall the development build first; this removes app-private settings and queue state. Once installed from the stable release, subsequent updates can install in place with the same signing key and a higher version code.
