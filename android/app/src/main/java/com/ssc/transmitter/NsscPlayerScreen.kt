@@ -97,6 +97,9 @@ fun NsscPlayerScreen(
     onVolume: (Int) -> Unit,
     onPickFolder: () -> Unit,
     onRescan: () -> Unit,
+    onImportPlaylist: () -> Unit,
+    onExportPlaylist: () -> Unit,
+    onSleepTimer: (Int) -> Unit,
     onFolderClick: (String) -> Unit,
     onFolderPlay: (String, Boolean) -> Unit,
     onTrackClick: (Track) -> Unit,
@@ -143,15 +146,15 @@ fun NsscPlayerScreen(
             modifier = Modifier.fillMaxSize().padding(insets)
                 .background(NsscBackground)
         ) {
-            TopBar(state, onEqualizer, onSettings)
+            TopBar(state, onEqualizer, onSettings, onSleepTimer)
             when (state.tab) {
                 PlayerTab.NOW_PLAYING -> NowPlayingScreen(
                     state, onPlayPause, onPrevious, onNext, onSeek, onVolume,
                     onTabChange, onRemoveQueuedTrack, onMoveQueuedTrack
                 )
                 PlayerTab.LIBRARY -> LibraryScreen(
-                    state, onPickFolder, onRescan, onFolderClick, onFolderPlay,
-                    onTrackClick, onShuffleAll, onQueueTrack
+                    state, onPickFolder, onRescan, onImportPlaylist, onExportPlaylist,
+                    onFolderClick, onFolderPlay, onTrackClick, onShuffleAll, onQueueTrack
                 )
                 PlayerTab.BLUETOOTH -> BluetoothScreen(
                     state, onScanBluetooth, onConnectBluetooth, onDisconnectBluetooth
@@ -162,7 +165,8 @@ fun NsscPlayerScreen(
 }
 
 @Composable
-private fun TopBar(state: PlayerUiState, onEqualizer: () -> Unit, onSettings: () -> Unit) {
+private fun TopBar(state: PlayerUiState, onEqualizer: () -> Unit, onSettings: () -> Unit,
+                   onSleepTimer: (Int) -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 16.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -193,6 +197,24 @@ private fun TopBar(state: PlayerUiState, onEqualizer: () -> Unit, onSettings: ()
         }
         IconButton(onClick = onEqualizer) {
             Icon(Icons.Rounded.Equalizer, contentDescription = "Equalizer", tint = NsscAccent)
+        }
+        var timerMenu by remember { mutableStateOf(false) }
+        Box {
+            IconButton(onClick = { timerMenu = true }) {
+                Icon(Icons.Rounded.Bedtime, contentDescription = "Sleep timer", tint = NsscMuted)
+            }
+            DropdownMenu(expanded = timerMenu, onDismissRequest = { timerMenu = false }) {
+                listOf(15, 30, 45, 60, 90).forEach { minutes ->
+                    DropdownMenuItem(text = { Text("$minutes minutes") }, onClick = {
+                        timerMenu = false
+                        onSleepTimer(minutes)
+                    })
+                }
+                DropdownMenuItem(text = { Text("Cancel timer") }, onClick = {
+                    timerMenu = false
+                    onSleepTimer(0)
+                })
+            }
         }
         IconButton(onClick = onSettings) {
             Icon(Icons.Rounded.Settings, contentDescription = "Settings", tint = NsscMuted)
@@ -404,6 +426,8 @@ private fun LibraryScreen(
     state: PlayerUiState,
     onPickFolder: () -> Unit,
     onRescan: () -> Unit,
+    onImportPlaylist: () -> Unit,
+    onExportPlaylist: () -> Unit,
     onFolderClick: (String) -> Unit,
     onFolderPlay: (String, Boolean) -> Unit,
     onTrackClick: (Track) -> Unit,
@@ -448,6 +472,21 @@ private fun LibraryScreen(
                     Icon(Icons.Rounded.PlayArrow, null)
                     Spacer(Modifier.width(7.dp))
                     Text("Play folder")
+                }
+            }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = onImportPlaylist, modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(12.dp)) {
+                    Icon(Icons.Rounded.PlaylistAdd, null)
+                    Spacer(Modifier.width(6.dp))
+                    Text("Import M3U")
+                }
+                OutlinedButton(onClick = onExportPlaylist, modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(12.dp), enabled = state.queueSize > 0) {
+                    Icon(Icons.Rounded.FileUpload, null)
+                    Spacer(Modifier.width(6.dp))
+                    Text("Export queue")
                 }
             }
         }

@@ -84,6 +84,16 @@ class PlayerActivity : AppCompatActivity() {
             }
         }
 
+    private val importPlaylistPicker =
+        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) importM3u(uri)
+        }
+
+    private val exportPlaylistPicker =
+        registerForActivityResult(ActivityResultContracts.CreateDocument("audio/x-mpegurl")) { uri ->
+            if (uri != null) exportM3u(uri)
+        }
+
     private val statusListener: (String) -> Unit = { runOnUiThread { refreshUi() } }
     private val remoteCommand: (Int, Boolean) -> Unit = { operation, pressed ->
         if (pressed) runOnUiThread {
@@ -169,6 +179,18 @@ class PlayerActivity : AppCompatActivity() {
                     onVolume = ::setVolume,
                     onPickFolder = { folderPicker.launch(null) },
                     onRescan = { libraryUri?.let(::scanLibrary) },
+                    onImportPlaylist = { importPlaylistPicker.launch(arrayOf("audio/x-mpegurl", "audio/mpegurl", "audio/x-m3u", "text/plain")) },
+                    onExportPlaylist = { exportPlaylistPicker.launch("NSSC-Queue.m3u8") },
+                    onSleepTimer = { minutes ->
+                        if (player.isPlaying) {
+                            PlaybackService.setSleepTimer(this, minutes)
+                            Toast.makeText(this, if (minutes == 0) "Sleep timer cancelled"
+                                else "Sleep timer set for $minutes minutes", Toast.LENGTH_SHORT).show()
+                        } else {
+                            Toast.makeText(this, "Start playback before setting a sleep timer",
+                                Toast.LENGTH_SHORT).show()
+                        }
+                    },
                     onFolderClick = { path ->
                         currentFolder = path
                         refreshUi()
@@ -371,6 +393,59 @@ class PlayerActivity : AppCompatActivity() {
                 loadVisibleTrackArtwork()
             }
         }, "nssc-library-scan").start()
+    }
+
+    private fun importM3u(uri: Uri) {
+        Thread({
+            try {
+                val text = contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use {
+                    it.readText()
+                } ?: throw java.io.IOException("Could not open playlist")
+                if (text.length > 2_000_000) throw java.io.IOException("Playlist is too large (2 MB limit)")
+                val items = libraryTracks.map(M3uPlaylist.Item::from)
+                val tracksByUri = libraryTracks.associateBy { it.uri.toString() }
+                val resolved = M3uPlaylist.resolve(M3uPlaylist.parse(text), items)
+                    .mapNotNull { tracksByUri[it.uri] }
+                runOnUiThread {
+                    if (resolved.isEmpty()) {
+                        Toast.makeText(this, "No playlist entries matched the selected music folder",
+                            Toast.LENGTH_LONG).show()
+                    } else {
+                        val first = playbackQueue.start(resolved, 0, ShuffleScope.OFF)
+                        if (first != null) playTrack(first)
+                        Toast.makeText(this, "Imported playlist · ${resolved.size} tracks",
+                            Toast.LENGTH_SHORT).show()
+                    }
+                    refreshUi()
+                }
+            } catch (t: Throwable) {
+                app.logBus.log("M3U import failed: ${t.javaClass.simpleName}: ${t.message}")
+                runOnUiThread {
+                    Toast.makeText(this, "Playlist import failed: ${t.message}",
+                        Toast.LENGTH_LONG).show()
+                }
+            }
+        }, "nssc-m3u-import").start()
+    }
+
+    private fun exportM3u(uri: Uri) {
+        try {
+            val snapshot = playbackQueue.snapshot()
+            val start = playbackQueue.currentIndex().coerceAtLeast(0)
+            val tracks = snapshot.drop(start)
+            if (tracks.isEmpty()) {
+                Toast.makeText(this, "There are no queued tracks to export", Toast.LENGTH_SHORT).show()
+                return
+            }
+            val text = M3uPlaylist.encode(tracks.map(M3uPlaylist.Item::from))
+            contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use {
+                it.write(text)
+            } ?: throw java.io.IOException("Could not create playlist file")
+            Toast.makeText(this, "Exported ${tracks.size} tracks", Toast.LENGTH_SHORT).show()
+        } catch (t: Throwable) {
+            app.logBus.log("M3U export failed: ${t.javaClass.simpleName}: ${t.message}")
+            Toast.makeText(this, "Playlist export failed: ${t.message}", Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun enqueueTrack(track: Track) {
