@@ -26,7 +26,7 @@ class PlaybackQueueTest {
     @Test fun shuffleAllStartsWithOneRandomTrackThenHonoursManualQueue() {
         val queue = queue()
         val first = queue.start(tracks, 0, ShuffleScope.LIBRARY, Random(41))
-        assertNotNull(first)
+            ?: throw AssertionError("Shuffle All should select a track")
 
         val automaticBeforeQueue = queue.upcomingSnapshot().map { it.id }.toSet()
         val manualA = tracks.first { it.id != first!!.id }

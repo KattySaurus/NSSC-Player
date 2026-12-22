@@ -114,8 +114,10 @@ class PlaybackQueue<T>(
     /** Return pending manual items in their current playback order. */
     private fun pendingManualItems(): List<T> =
         if (activeScope == ShuffleScope.OFF) manualQueue.toList()
-        else if (manualBoundaryIndex > cursor + 1 && cursor >= 0)
-            items.subList(cursor + 1, manualBoundaryIndex.coerceAtMost(items.size)).toList()
+        else if (manualBoundaryIndex > (cursor + 1).coerceAtLeast(0)) {
+            val start = (cursor + 1).coerceAtLeast(0)
+            items.subList(start, manualBoundaryIndex.coerceAtMost(items.size)).toList()
+        }
         else emptyList()
 
     @Synchronized fun current(): T? = items.getOrNull(cursor)
