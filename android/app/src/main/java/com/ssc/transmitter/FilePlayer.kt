@@ -798,9 +798,9 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
         synchronized(ringLock) {
             val primeSamples = minOf(intRing.size,
                 (targetRate.toLong() * 2L * STARTUP_BUFFER_MS / 1_000L).toInt())
-            val waitMs = if (ringPrimed) STARVATION_WAIT_MS else INITIAL_BUFFER_WAIT_MS
-            val deadline = System.nanoTime() + waitMs * 1_000_000L
             var fullFrameReady = false
+            var waitingSinceNs = 0L
+            var lastWaitLogNs = 0L
             while (true) {
                 val terminal = !running || eof
                 if (terminal && ringCount == 0) {
@@ -815,19 +815,27 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
                     }
                     for (i in available until dst.size) dst[i] = 0
                     ringCount = 0; pcmSamplesRead += available.toLong(); ringLock.notifyAll()
-                    delivered = true; break
+                    delivered = available > 0; break
                 }
                 val required = if (ringPrimed || terminal) dst.size else primeSamples
-                if (ringCount >= required) { if (!ringPrimed) ringPrimed = true; fullFrameReady = true; break }
-                val remaining = deadline - System.nanoTime()
-                if (remaining <= 0L) {
-                    if (ringPrimed) {
-                        ringPrimed = false
-                        diagnostic("Signed-24 PCM ring starved; rebuffering before resuming playback")
+                if (ringCount >= required) {
+                    if (!ringPrimed) {
+                        ringPrimed = true
+                        diagnostic("Signed-24 PCM ring primed: " +
+                            (ringCount * 100 / intRing.size) + "% buffered")
                     }
+                    fullFrameReady = true
                     break
                 }
-                try { ringLock.wait(remaining / 1_000_000L, (remaining % 1_000_000L).toInt()) }
+                if (waitingSinceNs == 0L) waitingSinceNs = System.nanoTime()
+                val now = System.nanoTime()
+                if (now - waitingSinceNs >= WAIT_LOG_INTERVAL_MS * 1_000_000L &&
+                    now - lastWaitLogNs >= WAIT_LOG_INTERVAL_MS * 1_000_000L) {
+                    lastWaitLogNs = now
+                    diagnostic("Waiting for signed-24 decoder PCM: fill=" +
+                        (ringCount * 100 / intRing.size) + "% eof=" + eof + " running=" + running)
+                }
+                try { ringLock.wait(250L) }
                 catch (_: InterruptedException) { Thread.currentThread().interrupt(); break }
             }
             if (fullFrameReady) {
