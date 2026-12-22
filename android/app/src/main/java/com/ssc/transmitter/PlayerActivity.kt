@@ -113,6 +113,15 @@ class PlayerActivity : AppCompatActivity() {
             when (intent?.getStringExtra(PlaybackService.EXTRA_COMMAND)) {
                 "play" -> if (!player.isPlaying) togglePlayback()
                 "pause" -> if (player.isPlaying) togglePlayback()
+                "sleepTimer" -> if (player.isPlaying) {
+                    pausedPositionMs = player.positionMs
+                    player.close()
+                    paused = true
+                    persistPlaybackSession(pausedPositionMs)
+                    PlaybackService.publishState(this, false, pausedPositionMs)
+                    Toast.makeText(this, "Sleep timer paused playback", Toast.LENGTH_SHORT).show()
+                    refreshUi()
+                }
                 "next" -> nextTrack()
                 "previous" -> previousTrack()
                 "seek" -> seekTo(intent.getLongExtra(PlaybackService.EXTRA_POSITION, 0L))

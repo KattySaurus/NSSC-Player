@@ -17,6 +17,8 @@ import android.media.session.PlaybackState
 import android.net.Uri
 import android.os.Build
 import android.os.IBinder
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 
@@ -31,6 +33,7 @@ class PlaybackService : Service() {
         const val ACTION_UPDATE_TRACK = "com.ssc.transmitter.UPDATE_TRACK"
         const val ACTION_UPDATE_STATE = "com.ssc.transmitter.UPDATE_STATE"
         const val ACTION_VOLUME_SYNC = "com.ssc.transmitter.VOLUME_SYNC"
+        const val ACTION_SET_SLEEP_TIMER = "com.ssc.transmitter.SET_SLEEP_TIMER"
         const val ACTION_COMMAND = "com.ssc.transmitter.MEDIA_COMMAND"
         const val EXTRA_TITLE = "title"
         const val EXTRA_ARTIST = "artist"
@@ -40,6 +43,7 @@ class PlaybackService : Service() {
         const val EXTRA_POSITION = "position"
         const val EXTRA_PLAYING = "playing"
         const val EXTRA_VOLUME = "volume"
+        const val EXTRA_DELAY_MS = "delay_ms"
         const val EXTRA_COMMAND = "command"
         private const val CHANNEL_ID = "nssc_playback"
         private const val NOTIFICATION_ID = 4102
@@ -72,6 +76,13 @@ class PlaybackService : Service() {
         fun updateVolumeFromUi(percent: Int) {
             runningService?.syncVolume(percent)
         }
+
+        fun setSleepTimer(context: Context, minutes: Int) {
+            context.startService(Intent(context, PlaybackService::class.java).apply {
+                action = ACTION_SET_SLEEP_TIMER
+                putExtra(EXTRA_DELAY_MS, minutes.coerceAtLeast(0) * 60_000L)
+            })
+        }
     }
 
     private lateinit var session: MediaSession
@@ -88,6 +99,26 @@ class PlaybackService : Service() {
     private var playing = false
     private var trackUri: String? = null
     private var metadataGeneration = 0
+    private val timerHandler = Handler(Looper.getMainLooper())
+    private val sleepTimerTask = Runnable {
+        (application as SscApp).logBus.log("Sleep timer expired; pausing playback")
+        dispatchCommand("sleepTimer")
+        // If the UI task is absent, stop the app-scoped decoder here as a
+        // fallback and persist its exact position for the next launch.
+        timerHandler.postDelayed({
+            val app = application as SscApp
+            if (app.player.isPlaying) {
+                val savedPosition = app.player.positionMs
+                app.player.close()
+                getSharedPreferences("ssc_transmitter", MODE_PRIVATE).edit()
+                    .putLong("playbackPositionMs", savedPosition).apply()
+                positionMs = savedPosition
+            }
+            playing = false
+            releasePlaybackWakeLock()
+            updatePlaybackState()
+        }, 500L)
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -175,6 +206,17 @@ class PlaybackService : Service() {
                 updatePlaybackState()
             }
             ACTION_VOLUME_SYNC -> syncVolume(intent.getIntExtra(EXTRA_VOLUME, 30))
+            ACTION_SET_SLEEP_TIMER -> {
+                timerHandler.removeCallbacks(sleepTimerTask)
+                val delayMs = intent.getLongExtra(EXTRA_DELAY_MS, 0L)
+                if (delayMs > 0L) {
+                    timerHandler.postDelayed(sleepTimerTask, delayMs)
+                    (application as SscApp).logBus.log("Sleep timer set for " +
+                        (delayMs / 60_000L) + " minutes")
+                } else {
+                    (application as SscApp).logBus.log("Sleep timer cancelled")
+                }
+            }
             ACTION_COMMAND -> dispatchCommand(intent.getStringExtra(EXTRA_COMMAND) ?: "")
         }
         return START_NOT_STICKY
@@ -292,14 +334,13 @@ class PlaybackService : Service() {
     }
 
     private fun applySystemVolumeStep(step: Int) {
+        // Android sends the target notch for slider changes and one directional
+        // adjustment for each hardware-key repeat. Apply that notch once; do not
+        // route it back through the UI sync path (which used to quantise twice).
         val safeStep = step.coerceIn(0, maxSystemVolumeStep)
         systemVolumeStep = safeStep
-        applySystemVolume(VolumeScale.stepToPercent(safeStep, maxSystemVolumeStep))
-    }
-
-    private fun applySystemVolume(value: Int) {
-        val percent = value.coerceIn(0, 100)
-        syncVolume(percent)
+        volumeProvider?.setCurrentVolume(safeStep)
+        val percent = VolumeScale.stepToPercent(safeStep, maxSystemVolumeStep)
         val app = application as SscApp
         app.player.volumePercent = percent
         getSharedPreferences("ssc_transmitter", MODE_PRIVATE).edit()
@@ -311,8 +352,11 @@ class PlaybackService : Service() {
 
     private fun syncVolume(percent: Int) {
         val safe = percent.coerceIn(0, 100)
-        systemVolumeStep = VolumeScale.percentToStep(safe, maxSystemVolumeStep)
-        volumeProvider?.setCurrentVolume(systemVolumeStep)
+        val nextStep = VolumeScale.percentToStep(safe, maxSystemVolumeStep)
+        if (nextStep != systemVolumeStep) {
+            systemVolumeStep = nextStep
+            volumeProvider?.setCurrentVolume(nextStep)
+        }
     }
 
     private fun acquirePlaybackWakeLock() {
@@ -346,6 +390,7 @@ class PlaybackService : Service() {
     }
 
     override fun onDestroy() {
+        timerHandler.removeCallbacks(sleepTimerTask)
         releasePlaybackWakeLock()
         if (::session.isInitialized) {
             session.isActive = false
