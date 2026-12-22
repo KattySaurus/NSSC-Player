@@ -22,3 +22,5 @@ Equalizer APO `Channel: L`, `Channel: R`, and `Channel: BOTH` directives are sup
 The PEQ stage runs on decoded stereo PCM after the existing decode/ring-buffer path and before the SSC encoder. It supports both the normalized-float path and the direct signed-24-bit FLAC path. The existing Bluetooth, HCI, A2DP, and SSC transport code is not changed.
 
 Imported presets are stored locally. Users can activate, disable, or delete a preset; individual bands cannot be edited in NSSC.
+
+Imported preset files are parsed locally; NSSC stores the parsed profile in app-private preferences and does not upload the selected file.
