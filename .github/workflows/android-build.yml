@@ -101,6 +101,16 @@ jobs:
             if [ -z "${!name}" ]; then echo "Missing required GitHub Actions secret: $name"; exit 1; fi
           done
           echo "$NSSC_RELEASE_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/nssc-release.jks"
+          STORE_TYPE="$(keytool -list -keystore "$RUNNER_TEMP/nssc-release.jks" -storepass "$NSSC_RELEASE_STORE_PASSWORD" 2>/dev/null | awk -F': ' '/^Keystore type: / { print $2; exit }')"
+          if [ -z "$STORE_TYPE" ]; then echo "::error::Unable to open the release keystore with NSSC_RELEASE_STORE_PASSWORD"; exit 1; fi
+          if ! keytool -list -keystore "$RUNNER_TEMP/nssc-release.jks" -storepass "$NSSC_RELEASE_STORE_PASSWORD" -alias "$NSSC_RELEASE_KEY_ALIAS" >/dev/null 2>&1; then
+            echo "::error::NSSC_RELEASE_KEY_ALIAS was not found in the keystore, or the store password is incorrect."
+            exit 1
+          fi
+          if [ "$STORE_TYPE" = "PKCS12" ] && [ "$NSSC_RELEASE_STORE_PASSWORD" != "$NSSC_RELEASE_KEY_PASSWORD" ]; then
+            echo "::error::This keystore is PKCS12. Set NSSC_RELEASE_KEY_PASSWORD to exactly the same value as NSSC_RELEASE_STORE_PASSWORD; PKCS12 does not support separate key passwords."
+            exit 1
+          fi
           echo "NSSC_KEYSTORE_PATH=$RUNNER_TEMP/nssc-release.jks" >> "$GITHUB_ENV"
           echo "NSSC_KEYSTORE_PASSWORD=$NSSC_RELEASE_STORE_PASSWORD" >> "$GITHUB_ENV"
           echo "NSSC_KEY_ALIAS=$NSSC_RELEASE_KEY_ALIAS" >> "$GITHUB_ENV"

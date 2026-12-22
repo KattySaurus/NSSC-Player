@@ -21,6 +21,8 @@ base64 -w 0 nssc-release.jks
 
 On macOS, use `base64 < nssc-release.jks | tr -d '\n'`.
 
+The release workflow validates the keystore, alias and password configuration before invoking Gradle. **If the keystore is PKCS12 (the Java default on modern JDKs), `NSSC_RELEASE_KEY_PASSWORD` must be exactly the same as `NSSC_RELEASE_STORE_PASSWORD`.** PKCS12 does not support separate store and private-key passwords; using different values causes Android signing to fail with a decryption / “final block not properly padded” error. If you intentionally need different passwords, create a JKS-format keystore instead and verify it locally first.
+
 The release workflow refuses to publish a tagged release if any signing secret is missing. Development branch builds continue to use the debug signing key.
 
 ## Publishing v0.8.0 or a later version
