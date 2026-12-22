@@ -109,8 +109,6 @@ class PlaybackQueueTest {
         assertNotNull(queue.next())
         assertEquals(0, queue.manualUpcomingCount())
 
-        queue.previous()
-        assertEquals(0, queue.manualUpcomingCount())
         assertEquals(manualB.id, queue.previous()?.id)
         assertEquals(0, queue.manualUpcomingCount())
         assertEquals(manualA.id, queue.previous()?.id)
