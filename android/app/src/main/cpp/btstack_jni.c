@@ -409,12 +409,58 @@ static void a2dp_event_handler(uint8_t packet_type, uint16_t channel, uint8_t *p
         if (status == ERROR_CODE_SUCCESS) {
             java_state("A2DP signalling connected; discovering SSC");
         } else {
-            java_state("A2DP signalling failed; clearing connection");
-            g_a2dp_cid = 0;
-
+            // Keep the CID until BTstack confirms that the signalling channel has
+            // actually been released. Clearing it here loses the only identifier
+            // needed to finish teardown and can leave g_connection_busy latched.
+            java_state("A2DP signalling failed; releasing failed channel");
             g_ssc_config_started = 0;
-            if (g_connection_handle != HCI_CON_HANDLE_INVALID)
-                gap_disconnect(g_connection_handle);
+            g_remote_seid = 0;
+            g_remote_ssc_caps = 0;
+            g_streaming = 0;
+            g_can_send_requested = 0;
+            atomic_store(&g_media_mtu, 0);
+            pthread_mutex_lock(&g_media_mutex);
+            g_media_head = g_media_tail = g_media_count = 0;
+            pthread_mutex_unlock(&g_media_mutex);
+            if (g_a2dp_cid != 0) {
+                uint8_t disconnect_status = a2dp_source_disconnect(g_a2dp_cid);
+                char disconnect_line[112];
+                snprintf(disconnect_line, sizeof(disconnect_line),
+                         "A2DP failed-channel teardown requested cid=0x%04X status=0x%02X",
+                         g_a2dp_cid, disconnect_status);
+                nssc_log(disconnect_line);
+            } else {
+                // No signalling CID was allocated; there will be no A2DP release
+                // event to unlock the connection attempt.
+                atomic_store(&g_connection_busy, 0);
+                java_state("A2DP setup failed; ready to retry");
+            }
+        }
+    } else if (subevent == A2DP_SUBEVENT_SIGNALING_CONNECTION_RELEASED) {
+        if (size < 5) {
+            nssc_log("A2DP signalling-release event truncated");
+            return;
+        }
+        uint16_t released_cid =
+            a2dp_subevent_signaling_connection_released_get_a2dp_cid(packet);
+        char line[112];
+        snprintf(line, sizeof(line),
+                 "A2DP signalling channel released cid=0x%04X active_cid=0x%04X",
+                 released_cid, g_a2dp_cid);
+        nssc_log(line);
+        if (released_cid == g_a2dp_cid) {
+            g_a2dp_cid = 0;
+            g_ssc_config_started = 0;
+            g_remote_seid = 0;
+            g_remote_ssc_caps = 0;
+            g_streaming = 0;
+            g_can_send_requested = 0;
+            atomic_store(&g_media_mtu, 0);
+            pthread_mutex_lock(&g_media_mutex);
+            g_media_head = g_media_tail = g_media_count = 0;
+            pthread_mutex_unlock(&g_media_mutex);
+            atomic_store(&g_connection_busy, 0);
+            java_state("A2DP signalling released; ready to retry");
         }
     } else if (subevent == A2DP_SUBEVENT_SIGNALING_MEDIA_CODEC_OTHER_CAPABILITY) {
         // BTstack event format is: subevent(1), cid(2), remote_seid(1),
@@ -550,8 +596,7 @@ static void a2dp_event_handler(uint8_t packet_type, uint16_t channel, uint8_t *p
         if (pending) schedule_api(5);
     } else if (subevent == A2DP_SUBEVENT_STREAM_SUSPENDED ||
                subevent == A2DP_SUBEVENT_STREAM_STOPPED ||
-               subevent == A2DP_SUBEVENT_STREAM_RELEASED ||
-               subevent == A2DP_SUBEVENT_SIGNALING_CONNECTION_RELEASED) {
+               subevent == A2DP_SUBEVENT_STREAM_RELEASED) {
         g_streaming = 0;
         g_can_send_requested = 0;
         pthread_mutex_lock(&g_media_mutex);
