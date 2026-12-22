@@ -131,17 +131,18 @@ class PlayerActivity : AppCompatActivity() {
         }
     }
 
-    private val decoderErrorListener: (String) -> Unit = { message ->
+    private var activeDecoderErrorListener: ((String) -> Unit)? = null
+
+    private fun decoderErrorListenerFor(track: Track): (String) -> Unit = { message ->
         runOnUiThread {
-            val failedTrack = currentTrack
-            app.logBus.log("Playback decoder error for " +
-                (failedTrack?.name ?: "unknown track") + ": " + message)
+            // A slow decoder thread from the previous track must never skip the
+            // new track after a rapid user-initiated track change.
+            if (currentTrack?.uri != track.uri) return@runOnUiThread
+            app.logBus.log("Playback decoder error for " + track.name + ": " + message)
             player.close()
             paused = false
-            if (failedTrack != null) {
-                Toast.makeText(this, "Skipping unreadable track: " + failedTrack.title,
-                    Toast.LENGTH_LONG).show()
-            }
+            Toast.makeText(this, "Skipping unreadable track: " + track.title,
+                Toast.LENGTH_LONG).show()
             val next = playbackQueue.next()
             if (next != null) handler.post { playTrack(next) }
             else {
@@ -233,7 +234,6 @@ class PlayerActivity : AppCompatActivity() {
         }
 
         player.onFinished = finishedListener
-        player.onError = decoderErrorListener
         app.btstack.onRemoteCommand = remoteCommand
         app.maybeAutoConnect()
 
@@ -269,7 +269,7 @@ class PlayerActivity : AppCompatActivity() {
         try { unregisterReceiver(mediaReceiver) } catch (_: Exception) {}
         if (app.btstack.onRemoteCommand === remoteCommand) app.btstack.onRemoteCommand = null
         if (player.onFinished === finishedListener) player.onFinished = null
-        if (player.onError === decoderErrorListener) player.onError = null
+        activeDecoderErrorListener?.let { if (player.onError === it) player.onError = null }
         super.onDestroy()
     }
 
@@ -517,7 +517,9 @@ class PlayerActivity : AppCompatActivity() {
             val format = player.inspect(track.uri)
             val mode = a2dp.mode
             player.close()
-            player.onError = decoderErrorListener
+            val errorListener = decoderErrorListenerFor(track)
+            activeDecoderErrorListener = errorListener
+            player.onError = errorListener
             player.replayGainDb = if (replayGainEnabled) track.replayGainDb ?: 0f else 0f
             player.open(track.uri, mode.sampleRate, positionMs, format)
             player.looping = false
