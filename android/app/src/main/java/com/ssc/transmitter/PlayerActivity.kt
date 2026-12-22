@@ -564,8 +564,14 @@ class PlayerActivity : AppCompatActivity() {
             ShuffleScope.valueOf(prefs.getString("playbackQueueShuffle", "OFF") ?: "OFF")
         } catch (_: Exception) { ShuffleScope.OFF }
         val manualCount = prefs.getInt("playbackQueueManualCount", 0).coerceAtLeast(0)
+        val savedBoundary = prefs.getInt("playbackQueueManualBoundary", -1)
+        val restoredBoundary = if (savedBoundary >= 0) {
+            (0 until minOf(savedBoundary, savedUris.length())).count { index ->
+                tracksByUri.containsKey(savedUris.optString(index))
+            }
+        } else -1
 
-        playbackQueue.restore(restored, restoredCursor, scope, manualCount)
+        playbackQueue.restore(restored, restoredCursor, scope, manualCount, restoredBoundary)
         currentTrack = playbackQueue.current()
         pausedPositionMs = if (currentTrack != null) {
             prefs.getLong("playbackPositionMs", 0L)
@@ -590,6 +596,7 @@ class PlayerActivity : AppCompatActivity() {
             .putInt("playbackQueueCursor", playbackQueue.currentIndex())
             .putString("playbackQueueShuffle", playbackQueue.shuffleScope.name)
             .putInt("playbackQueueManualCount", playbackQueue.manualUpcomingCount())
+            .putInt("playbackQueueManualBoundary", playbackQueue.manualBoundaryIndex())
             .putString("playbackCurrentUri", currentTrack?.uri?.toString())
             .putLong("playbackPositionMs", if (currentTrack != null) position.coerceAtLeast(0L) else 0L)
             .apply()

@@ -6,8 +6,8 @@ import kotlin.random.Random
 enum class ShuffleScope { OFF, FOLDER, LIBRARY }
 
 /**
- * Generic deterministic queue so the ordering rules can be unit-tested
- * without Android framework objects. Shuffle happens once per queue build.
+ * Generic deterministic queue. Explicitly queued tracks are kept ahead of the
+ * automatic shuffle bag; the bag itself remains a single non-repeating pass.
  */
 class PlaybackQueue<T>(
     private val keyOf: (T) -> String,
@@ -15,9 +15,10 @@ class PlaybackQueue<T>(
 ) {
     private val items = mutableListOf<T>()
     private var cursor = -1
-    // Number of manually queued tracks at the front of the upcoming list.
-    // In shuffle mode these always play before the remaining automatic shuffle bag.
-    private var manualUpcomingCount = 0
+    // Absolute list index of the first automatic item. -1 means no manual
+    // queue segment is active. Keeping this boundary absolute preserves its
+    // meaning when the user navigates backwards through playback history.
+    private var manualBoundaryIndex = -1
     val shuffleScope: ShuffleScope get() = activeScope
     private var activeScope = ShuffleScope.OFF
 
@@ -42,27 +43,23 @@ class PlaybackQueue<T>(
             return null
         }
         items.clear()
-        manualUpcomingCount = 0
         when (scope) {
             ShuffleScope.OFF -> {
                 items.addAll(eligible)
                 cursor = items.indexOfFirst { keyOf(it) == keyOf(selected) }
             }
             ShuffleScope.LIBRARY -> {
-                // Shuffle the complete library as one pool. Do not group or
-                // interleave tracks by their source folder/playlist.
                 items.addAll(eligible.shuffled(random))
                 cursor = 0
             }
             ShuffleScope.FOLDER -> {
-                // Keep the explicitly selected track first, then shuffle the
-                // rest of the selected folder's recursive track pool.
                 items += selected
                 items.addAll(eligible.filterNot { keyOf(it) == keyOf(selected) }.shuffled(random))
                 cursor = 0
             }
         }
         activeScope = scope
+        manualBoundaryIndex = if (scope == ShuffleScope.OFF) -1 else cursor + 1
         return current()
     }
 
@@ -78,11 +75,10 @@ class PlaybackQueue<T>(
         }
         if (!shuffle) return start(folderTracks, 0, ShuffleScope.OFF, random)
         items.clear()
-        manualUpcomingCount = 0
-        // Shuffle every track, including the first one discovered by the scan.
         items.addAll(folderTracks.shuffled(random))
         cursor = 0
         activeScope = ShuffleScope.FOLDER
+        manualBoundaryIndex = cursor + 1
         return current()
     }
 
@@ -92,29 +88,20 @@ class PlaybackQueue<T>(
     fun next(): T? {
         if (cursor < 0 || cursor + 1 >= items.size) return null
         cursor++
-        if (manualUpcomingCount > 0) manualUpcomingCount--
         return current()
     }
 
     @Synchronized
     fun previous(): T? {
         if (cursor <= 0) return null
-        // Keep the manual/automatic boundary fixed in the underlying list as
-        // the cursor moves backwards through playback history.
-        val manualBoundary = cursor + manualUpcomingCount + 1
         cursor--
-        manualUpcomingCount = (manualBoundary - cursor - 1)
-            .coerceIn(0, items.size - cursor - 1)
         return current()
     }
 
     @Synchronized
     fun skipTo(index: Int): T? {
         if (index !in items.indices) return null
-        val manualBoundary = if (cursor < 0) manualUpcomingCount else cursor + manualUpcomingCount + 1
         cursor = index
-        manualUpcomingCount = (manualBoundary - cursor - 1)
-            .coerceIn(0, items.size - cursor - 1)
         return current()
     }
 
@@ -129,71 +116,87 @@ class PlaybackQueue<T>(
     }
 
     /**
-     * Add a manual queue item. In shuffle mode manual items are inserted ahead
-     * of the automatic shuffle bag, and removed from that bag to avoid an
-     * immediate duplicate later in the same shuffle pass.
+     * Add a manual queue item. In shuffle mode it is inserted before the
+     * automatic bag and removed from that bag to prevent an immediate repeat.
      */
     @Synchronized fun enqueue(track: T) {
         if (activeScope == ShuffleScope.OFF) {
             items.add(track)
             return
         }
-        val insertAt = (cursor + 1 + manualUpcomingCount).coerceIn(0, items.size)
-        if (cursor >= 0) {
-            var index = items.lastIndex
-            while (index >= insertAt) {
-                if (keyOf(items[index]) == keyOf(track)) items.removeAt(index)
-                index--
-            }
+        val boundary = (if (manualBoundaryIndex >= 0) manualBoundaryIndex else cursor + 1)
+            .coerceIn(0, items.size)
+        var index = items.lastIndex
+        while (index >= boundary) {
+            if (keyOf(items[index]) == keyOf(track)) items.removeAt(index)
+            index--
         }
-        val safeInsertAt = insertAt.coerceAtMost(items.size)
-        items.add(safeInsertAt, track)
-        manualUpcomingCount++
+        items.add(boundary, track)
+        manualBoundaryIndex = boundary + 1
     }
 
     @Synchronized fun removeUpcoming(index: Int): T? {
         val actualIndex = cursor + 1 + index
         if (index < 0 || actualIndex !in items.indices) return null
-        if (index < manualUpcomingCount) manualUpcomingCount--
+        if (manualBoundaryIndex >= 0 && actualIndex < manualBoundaryIndex) {
+            manualBoundaryIndex--
+        }
         return items.removeAt(actualIndex)
     }
 
     @Synchronized fun moveUpcoming(fromIndex: Int, toIndex: Int): Boolean {
         val count = if (cursor < 0) items.size else items.size - cursor - 1
         if (fromIndex !in 0 until count || toIndex !in 0 until count) return false
+        val manualCount = manualUpcomingCount()
         val base = cursor + 1
         val moved = items.removeAt(base + fromIndex)
         items.add(base + toIndex, moved)
-        if (fromIndex < manualUpcomingCount && toIndex >= manualUpcomingCount) {
-            manualUpcomingCount--
-        } else if (fromIndex >= manualUpcomingCount && toIndex < manualUpcomingCount) {
-            manualUpcomingCount++
+        if (fromIndex < manualCount && toIndex >= manualCount) {
+            manualBoundaryIndex--
+        } else if (fromIndex >= manualCount && toIndex < manualCount) {
+            manualBoundaryIndex++
         }
         return true
     }
 
-    /** Restore a previously persisted queue without rebuilding or reshuffling it. */
+    /** Restore without rebuilding or reshuffling the saved order. */
     @Synchronized
     fun restore(restoredItems: List<T>, restoredCursor: Int,
                 scope: ShuffleScope = ShuffleScope.OFF,
-                restoredManualUpcomingCount: Int = 0) {
+                restoredManualUpcomingCount: Int = 0,
+                restoredManualBoundaryIndex: Int = -1) {
         items.clear()
         items.addAll(restoredItems)
         cursor = if (restoredCursor in items.indices) restoredCursor else -1
         activeScope = if (items.isEmpty()) ShuffleScope.OFF else scope
         val upcomingCount = if (cursor < 0) items.size else items.size - cursor - 1
-        manualUpcomingCount = restoredManualUpcomingCount.coerceIn(0, upcomingCount)
+        manualBoundaryIndex = when {
+            restoredManualBoundaryIndex >= 0 ->
+                restoredManualBoundaryIndex.coerceIn(0, items.size)
+            restoredManualUpcomingCount > 0 ->
+                (if (cursor < 0) 0 else cursor + 1) +
+                    restoredManualUpcomingCount.coerceIn(0, upcomingCount)
+            else -> -1
+        }
     }
 
     @Synchronized fun snapshot(): List<T> = items.toList()
     @Synchronized fun currentIndex(): Int = cursor
-    @Synchronized fun manualUpcomingCount(): Int = manualUpcomingCount
+
+    @Synchronized fun manualUpcomingCount(): Int {
+        if (manualBoundaryIndex < 0) return 0
+        val firstUpcoming = (cursor + 1).coerceAtLeast(0)
+        return (manualBoundaryIndex - firstUpcoming).coerceIn(0,
+            items.size - firstUpcoming)
+    }
+
+    @Synchronized fun manualBoundaryIndex(): Int = manualBoundaryIndex
 
     @Synchronized
     fun clear() {
         items.clear()
         cursor = -1
-        manualUpcomingCount = 0
+        manualBoundaryIndex = -1
         activeScope = ShuffleScope.OFF
     }
 }

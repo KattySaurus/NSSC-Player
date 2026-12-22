@@ -67,6 +67,30 @@ class PlaybackQueueTest {
         assertEquals(0, restored.manualUpcomingCount())
     }
 
+    @Test fun previousFromAutomaticTrackDoesNotReclassifyHistoryAsManual() {
+        val queue = queue()
+        queue.start(tracks, 0, ShuffleScope.LIBRARY, Random(7))
+        val first = queue.current()!!
+        val manualA = tracks.first { it.id != first.id }
+        val manualB = tracks.first { it.id != first.id && it.id != manualA.id }
+        queue.enqueue(manualA)
+        queue.enqueue(manualB)
+
+        assertEquals(manualA.id, queue.next()?.id)
+        assertEquals(manualB.id, queue.next()?.id)
+        assertNotNull(queue.next())
+        assertEquals(0, queue.manualUpcomingCount())
+
+        queue.previous()
+        assertEquals(0, queue.manualUpcomingCount())
+        assertEquals(manualB.id, queue.previous()?.id)
+        assertEquals(0, queue.manualUpcomingCount())
+        assertEquals(manualA.id, queue.previous()?.id)
+        assertEquals(1, queue.manualUpcomingCount())
+        assertEquals(manualB.id, queue.next()?.id)
+        assertEquals(0, queue.manualUpcomingCount())
+    }
+
     @Test fun folderShuffleIncludesNestedTracksAndExcludesSiblingFolders() {
         val queue = queue()
         val first = queue.startFolder(tracks, "Playlist A", shuffle = true, random = Random(9))
