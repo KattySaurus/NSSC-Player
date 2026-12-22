@@ -299,8 +299,8 @@ class BtstackBackend(private val context: Context, private val hci: UsbHciManage
                             queueWaitStarted = System.nanoTime()
                             onLog("BTstack media backpressure: waiting for can-send")
                         }
-                        if (System.nanoTime() - queueWaitStarted > 1_000_000_000L) {
-                            onLog("BTstack media transport stalled for >1 s; stopping encoder to avoid stale queued audio")
+                        if (System.nanoTime() - queueWaitStarted > 5_000_000_000L) {
+                            onLog("BTstack media transport stalled for >5 s; stopping encoder to avoid stale queued audio")
                             return@use
                         }
                         try { Thread.sleep(1) } catch (_: InterruptedException) { break }
