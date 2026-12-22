@@ -1,6 +1,7 @@
 package com.ssc.transmitter
 
 import android.content.Context
+import android.os.Process
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
@@ -217,7 +218,11 @@ class BtstackBackend(private val context: Context, private val hci: UsbHciManage
             underruns = 0L
             val generation = audioGeneration.incrementAndGet()
             audioRunning.set(true)
-            audioThread = Thread({ audioLoop(generation) }, "btstack-ssc-encoder").apply {
+            audioThread = Thread({
+                try { Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO) }
+                catch (e: Exception) { onLog("SSC audio thread priority unavailable: ${e.message}") }
+                audioLoop(generation)
+            }, "btstack-ssc-encoder").apply {
                 isDaemon = true
                 start()
             }
@@ -294,13 +299,17 @@ class BtstackBackend(private val context: Context, private val hci: UsbHciManage
                             queueWaitStarted = System.nanoTime()
                             onLog("BTstack media backpressure: waiting for can-send")
                         }
-                        if (System.nanoTime() - queueWaitStarted > 250_000_000L) {
-                            onLog("BTstack media transport stalled for >250 ms; stopping instead of accumulating stale audio")
+                        if (System.nanoTime() - queueWaitStarted > 1_000_000_000L) {
+                            onLog("BTstack media transport stalled for >1 s; stopping encoder to avoid stale queued audio")
                             return@use
                         }
                         try { Thread.sleep(1) } catch (_: InterruptedException) { break }
                     }
                     if (!audioRunning.get() || generation != audioGeneration.get()) break
+                    if (queueWaitStarted != 0L) {
+                        val waitedMs = (System.nanoTime() - queueWaitStarted) / 1_000_000L
+                        if (waitedMs >= 50L) onLog("BTstack media transport recovered after ${waitedMs} ms")
+                    }
                     val source = pcmProvider?.invoke()
                     // An idle, connected A2DP stream is not an underrun.
                     if (source == null) {
@@ -314,12 +323,15 @@ class BtstackBackend(private val context: Context, private val hci: UsbHciManage
                                      else if (wide) source.readFrameFloat(pcmFloat)
                                      else source.readFrame(pcm16)
                     if (!firstReady) {
-                        if (signed24Pcm) pcmInt32.fill(0)
-                        else if (wide) pcmFloat.fill(0f) else pcm16.fill(0)
                         underruns++
-                        if (underruns == 1L || underruns % 100L == 0L) {
-                            onLog("SSC PCM underrun: silence frame=$underruns sourcePresent=true signed24=$signed24Pcm")
+                        if (underruns == 1L || underruns % 10L == 0L) {
+                            onLog("SSC PCM starvation: frame=$underruns signed24=$signed24Pcm; pausing media clock until source rebuffered")
                         }
+                        // Do not encode synthetic silence or advance the RTP timestamp
+                        // when the file source has no PCM. FilePlayer now re-primes its
+                        // ring before returning data again, preserving track position.
+                        clockStarted = false
+                        continue
                     }
                     if (!audioRunning.get() || generation != audioGeneration.get()) break
 
