@@ -563,8 +563,9 @@ class PlayerActivity : AppCompatActivity() {
         val scope = try {
             ShuffleScope.valueOf(prefs.getString("playbackQueueShuffle", "OFF") ?: "OFF")
         } catch (_: Exception) { ShuffleScope.OFF }
+        val manualCount = prefs.getInt("playbackQueueManualCount", 0).coerceAtLeast(0)
 
-        playbackQueue.restore(restored, restoredCursor, scope)
+        playbackQueue.restore(restored, restoredCursor, scope, manualCount)
         currentTrack = playbackQueue.current()
         pausedPositionMs = if (currentTrack != null) {
             prefs.getLong("playbackPositionMs", 0L)
@@ -588,6 +589,7 @@ class PlayerActivity : AppCompatActivity() {
             .putString("playbackQueueUris", serialized.toString())
             .putInt("playbackQueueCursor", playbackQueue.currentIndex())
             .putString("playbackQueueShuffle", playbackQueue.shuffleScope.name)
+            .putInt("playbackQueueManualCount", playbackQueue.manualUpcomingCount())
             .putString("playbackCurrentUri", currentTrack?.uri?.toString())
             .putLong("playbackPositionMs", if (currentTrack != null) position.coerceAtLeast(0L) else 0L)
             .apply()

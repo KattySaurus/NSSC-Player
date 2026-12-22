@@ -15,6 +15,9 @@ class PlaybackQueue<T>(
 ) {
     private val items = mutableListOf<T>()
     private var cursor = -1
+    // Number of manually queued tracks at the front of the upcoming list.
+    // In shuffle mode these always play before the remaining automatic shuffle bag.
+    private var manualUpcomingCount = 0
     val shuffleScope: ShuffleScope get() = activeScope
     private var activeScope = ShuffleScope.OFF
 
@@ -39,6 +42,7 @@ class PlaybackQueue<T>(
             return null
         }
         items.clear()
+        manualUpcomingCount = 0
         when (scope) {
             ShuffleScope.OFF -> {
                 items.addAll(eligible)
@@ -74,6 +78,7 @@ class PlaybackQueue<T>(
         }
         if (!shuffle) return start(folderTracks, 0, ShuffleScope.OFF, random)
         items.clear()
+        manualUpcomingCount = 0
         // Shuffle every track, including the first one discovered by the scan.
         items.addAll(folderTracks.shuffled(random))
         cursor = 0
@@ -87,6 +92,7 @@ class PlaybackQueue<T>(
     fun next(): T? {
         if (cursor < 0 || cursor + 1 >= items.size) return null
         cursor++
+        if (manualUpcomingCount > 0) manualUpcomingCount--
         return current()
     }
 
@@ -114,12 +120,33 @@ class PlaybackQueue<T>(
         return current()
     }
 
-    /** Append without disturbing the current track or existing order. */
-    @Synchronized fun enqueue(track: T) { items.add(track) }
+    /**
+     * Add a manual queue item. In shuffle mode manual items are inserted ahead
+     * of the automatic shuffle bag, and removed from that bag to avoid an
+     * immediate duplicate later in the same shuffle pass.
+     */
+    @Synchronized fun enqueue(track: T) {
+        if (activeScope == ShuffleScope.OFF) {
+            items.add(track)
+            return
+        }
+        val insertAt = (cursor + 1 + manualUpcomingCount).coerceIn(0, items.size)
+        if (cursor >= 0) {
+            var index = items.lastIndex
+            while (index >= insertAt) {
+                if (keyOf(items[index]) == keyOf(track)) items.removeAt(index)
+                index--
+            }
+        }
+        val safeInsertAt = insertAt.coerceAtMost(items.size)
+        items.add(safeInsertAt, track)
+        manualUpcomingCount++
+    }
 
     @Synchronized fun removeUpcoming(index: Int): T? {
         val actualIndex = cursor + 1 + index
         if (index < 0 || actualIndex !in items.indices) return null
+        if (index < manualUpcomingCount) manualUpcomingCount--
         return items.removeAt(actualIndex)
     }
 
@@ -129,26 +156,36 @@ class PlaybackQueue<T>(
         val base = cursor + 1
         val moved = items.removeAt(base + fromIndex)
         items.add(base + toIndex, moved)
+        if (fromIndex < manualUpcomingCount && toIndex >= manualUpcomingCount) {
+            manualUpcomingCount--
+        } else if (fromIndex >= manualUpcomingCount && toIndex < manualUpcomingCount) {
+            manualUpcomingCount++
+        }
         return true
     }
 
     /** Restore a previously persisted queue without rebuilding or reshuffling it. */
     @Synchronized
     fun restore(restoredItems: List<T>, restoredCursor: Int,
-                scope: ShuffleScope = ShuffleScope.OFF) {
+                scope: ShuffleScope = ShuffleScope.OFF,
+                restoredManualUpcomingCount: Int = 0) {
         items.clear()
         items.addAll(restoredItems)
         cursor = if (restoredCursor in items.indices) restoredCursor else -1
         activeScope = if (items.isEmpty()) ShuffleScope.OFF else scope
+        val upcomingCount = if (cursor < 0) items.size else items.size - cursor - 1
+        manualUpcomingCount = restoredManualUpcomingCount.coerceIn(0, upcomingCount)
     }
 
     @Synchronized fun snapshot(): List<T> = items.toList()
     @Synchronized fun currentIndex(): Int = cursor
+    @Synchronized fun manualUpcomingCount(): Int = manualUpcomingCount
 
     @Synchronized
     fun clear() {
         items.clear()
         cursor = -1
+        manualUpcomingCount = 0
         activeScope = ShuffleScope.OFF
     }
 }
