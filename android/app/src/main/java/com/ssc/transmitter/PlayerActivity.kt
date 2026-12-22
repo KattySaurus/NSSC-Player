@@ -118,8 +118,8 @@ class PlayerActivity : AppCompatActivity() {
                     player.close()
                     paused = true
                     persistPlaybackSession(pausedPositionMs)
-                    PlaybackService.publishState(this, false, pausedPositionMs)
-                    Toast.makeText(this, "Sleep timer paused playback", Toast.LENGTH_SHORT).show()
+                    PlaybackService.publishState(this@PlayerActivity, false, pausedPositionMs)
+                    Toast.makeText(this@PlayerActivity, "Sleep timer paused playback", Toast.LENGTH_SHORT).show()
                     refreshUi()
                 }
                 "next" -> nextTrack()
