@@ -99,14 +99,22 @@ class PlaybackQueue<T>(
     @Synchronized
     fun previous(): T? {
         if (cursor <= 0) return null
+        // Keep the manual/automatic boundary fixed in the underlying list as
+        // the cursor moves backwards through playback history.
+        val manualBoundary = cursor + manualUpcomingCount + 1
         cursor--
+        manualUpcomingCount = (manualBoundary - cursor - 1)
+            .coerceIn(0, items.size - cursor - 1)
         return current()
     }
 
     @Synchronized
     fun skipTo(index: Int): T? {
         if (index !in items.indices) return null
+        val manualBoundary = cursor + manualUpcomingCount + 1
         cursor = index
+        manualUpcomingCount = (manualBoundary - cursor - 1)
+            .coerceIn(0, items.size - cursor - 1)
         return current()
     }
 
