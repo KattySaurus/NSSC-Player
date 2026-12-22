@@ -168,6 +168,9 @@ class PlayerActivity : AppCompatActivity() {
                         app.bluetoothFlowStatus = "Disconnect requested"
                         refreshUi()
                     },
+                    onEqualizer = {
+                        startActivity(Intent(this, PeqActivity::class.java))
+                    },
                     onSettings = {
                         startActivity(Intent(this, SettingsActivity::class.java))
                     }

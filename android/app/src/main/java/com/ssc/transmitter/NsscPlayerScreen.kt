@@ -107,6 +107,7 @@ fun NsscPlayerScreen(
     onScanBluetooth: () -> Unit,
     onConnectBluetooth: (String) -> Unit,
     onDisconnectBluetooth: () -> Unit,
+    onEqualizer: () -> Unit,
     onSettings: () -> Unit
 ) {
     BackHandler(enabled = state.tab != PlayerTab.NOW_PLAYING) {
@@ -142,7 +143,7 @@ fun NsscPlayerScreen(
             modifier = Modifier.fillMaxSize().padding(insets)
                 .background(NsscBackground)
         ) {
-            TopBar(state, onSettings)
+            TopBar(state, onEqualizer, onSettings)
             when (state.tab) {
                 PlayerTab.NOW_PLAYING -> NowPlayingScreen(
                     state, onPlayPause, onPrevious, onNext, onSeek, onVolume,
@@ -161,7 +162,7 @@ fun NsscPlayerScreen(
 }
 
 @Composable
-private fun TopBar(state: PlayerUiState, onSettings: () -> Unit) {
+private fun TopBar(state: PlayerUiState, onEqualizer: () -> Unit, onSettings: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 16.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -189,6 +190,9 @@ private fun TopBar(state: PlayerUiState, onSettings: () -> Unit) {
                 }, fontSize = 9.sp, fontWeight = FontWeight.Bold,
                     color = if (state.sscReady) NsscAccent else NsscMuted)
             }
+        }
+        IconButton(onClick = onEqualizer) {
+            Icon(Icons.Rounded.Equalizer, contentDescription = "Equalizer", tint = NsscAccent)
         }
         IconButton(onClick = onSettings) {
             Icon(Icons.Rounded.Settings, contentDescription = "Settings", tint = NsscMuted)
