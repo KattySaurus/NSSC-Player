@@ -102,19 +102,21 @@ class PlaybackQueue<T>(
         }
         if (!shuffle) return start(folderTracks, 0, ShuffleScope.OFF, random)
         val queued = pendingManualItems()
-        val shuffled = folderTracks.shuffled(random)
-        val first = shuffled.first()
         val manualKeys = queued.map { keyOf(it) }.toSet()
+        val shuffled = folderTracks.filterNot { keyOf(it) in manualKeys }.shuffled(random)
+        val first = shuffled.firstOrNull() ?: queued.firstOrNull() ?: folderTracks.first()
+        val manualAfterCurrent = queued.filterNot { keyOf(it) == keyOf(first) }
+        val manualAfterKeys = manualAfterCurrent.map { keyOf(it) }.toSet()
         items.clear()
         manualQueue.clear()
         items += first
-        items.addAll(queued)
+        items.addAll(manualAfterCurrent)
         items.addAll(shuffled.filter {
-            keyOf(it) != keyOf(first) && keyOf(it) !in manualKeys
+            keyOf(it) != keyOf(first) && keyOf(it) !in manualAfterKeys
         })
         cursor = 0
         activeScope = ShuffleScope.FOLDER
-        manualBoundaryIndex = cursor + 1 + queued.count { keyOf(it) != keyOf(first) }
+        manualBoundaryIndex = cursor + 1 + manualAfterCurrent.size
         return current()
     }
 
