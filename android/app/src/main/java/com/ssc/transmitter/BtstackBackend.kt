@@ -331,6 +331,9 @@ class BtstackBackend(private val context: Context, private val hci: UsbHciManage
                         // when the file source has no PCM. FilePlayer now re-primes its
                         // ring before returning data again, preserving track position.
                         clockStarted = false
+                        // EOF and decoder-error paths can return immediately; avoid
+                        // spinning while the playlist controller advances or reports failure.
+                        try { Thread.sleep(10) } catch (_: InterruptedException) { break }
                         continue
                     }
                     if (!audioRunning.get() || generation != audioGeneration.get()) break
