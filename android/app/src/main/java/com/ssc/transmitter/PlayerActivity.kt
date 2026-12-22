@@ -741,6 +741,10 @@ class PlayerActivity : AppCompatActivity() {
         replayGainEnabled = enabled
         prefs.edit().putBoolean("replayGainEnabled", enabled).apply()
         player.replayGainDb = if (enabled) currentTrack?.replayGainDb ?: 0f else 0f
+        sourceSpecs = sourceSpecs.substringBefore(" · ReplayGain")
+        if (enabled) currentTrack?.replayGainDb?.let {
+            sourceSpecs += " · ReplayGain " + "%.1f dB".format(it)
+        }
         app.logBus.log("ReplayGain " + if (enabled) "enabled" else "disabled")
         refreshUi()
     }
