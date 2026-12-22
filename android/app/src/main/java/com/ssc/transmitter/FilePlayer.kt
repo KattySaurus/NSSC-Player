@@ -29,9 +29,10 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
         // Keep enough decoded audio to absorb transient storage/decoder scheduling
         // stalls without changing the SSC encoder clock or negotiated stream format.
         const val RING_SECONDS = 8
-        private const val STARTUP_BUFFER_MS = 500L
-        private const val STARVATION_WAIT_MS = 200L
-        private const val INITIAL_BUFFER_WAIT_MS = 1_500L
+        // Prime with enough PCM to absorb background scheduling and storage stalls.
+        // Reads now block until data or a terminal state; a 200 ms deadline caused false underruns.
+        private const val STARTUP_BUFFER_MS = 750L
+        private const val WAIT_LOG_INTERVAL_MS = 5_000L
     }
 
     @Volatile var targetRate = 48000
@@ -54,6 +55,8 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
         }
     /** Invoked once from the decode thread on natural end-of-file (no loop). */
     @Volatile var onFinished: (() -> Unit)? = null
+    /** Called for terminal decoder failures; unlike EOF, this must not advance silently. */
+    @Volatile var onError: ((String) -> Unit)? = null
     val isPlaying: Boolean get() = running
     /** True while decoded samples remain queued, including after decoder EOF. */
     val hasPendingPcm: Boolean
@@ -438,8 +441,10 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
             } while (running)
         } catch (e: Exception) {
             if (running) {
-                diagnostic("FLAC decode failed: ${e.message ?: e.javaClass.simpleName}")
+                val message = "FLAC decode failed: ${e.message ?: e.javaClass.simpleName}"
+                diagnostic(message)
                 android.util.Log.e("FilePlayer", "FLAC decode error", e)
+                try { onError?.invoke(message) } catch (_: Exception) {}
             }
         } finally {
             eof = true
@@ -561,7 +566,12 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
                 }
             }
         } catch (e: Exception) {
-            if (running) android.util.Log.e("FilePlayer", "decode error", e)
+            if (running) {
+                val message = "Audio decoder failed: ${e.message ?: e.javaClass.simpleName}"
+                diagnostic(message)
+                android.util.Log.e("FilePlayer", "decode error", e)
+                try { onError?.invoke(message) } catch (_: Exception) {}
+            }
         } finally {
             eof = true
             running = false
@@ -685,13 +695,13 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
         var delivered = false
         var notifyFinished = false
         synchronized(ringLock) {
-            // Keep a half-second decoded reserve. Screen-off scheduling jitter can
-            // otherwise trip the old 50 ms threshold and repeatedly pause the RTP clock.
+            // Prime before starting. After that, wait for PCM instead of turning
+            // normal Android scheduling jitter into repeated RTP-clock resets.
             val primeSamples = minOf(ring.size,
                 (targetRate.toLong() * 2L * STARTUP_BUFFER_MS / 1_000L).toInt())
-            val waitMs = if (ringPrimed) STARVATION_WAIT_MS else INITIAL_BUFFER_WAIT_MS
-            val deadline = System.nanoTime() + waitMs * 1_000_000L
             var fullFrameReady = false
+            var waitingSinceNs = 0L
+            var lastWaitLogNs = 0L
             while (true) {
                 val terminal = !running || eof
                 if (terminal && ringCount == 0) {
@@ -702,8 +712,7 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
                     break
                 }
                 if (terminal && ringCount < dst.size) {
-                    // Preserve the final sub-frame tail instead of silently
-                    // dropping it; zero-pad only the unused end of this frame.
+                    // Preserve the final sub-frame tail instead of silently dropping it.
                     val available = ringCount
                     for (i in 0 until available) {
                         dst[i] = ring[ringRead]
@@ -713,29 +722,29 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
                     ringCount = 0
                     pcmSamplesRead += available.toLong()
                     ringLock.notifyAll()
-                    delivered = true
+                    delivered = available > 0
                     break
                 }
                 val required = if (ringPrimed || terminal) dst.size else primeSamples
                 if (ringCount >= required) {
-                    if (!ringPrimed) ringPrimed = true
+                    if (!ringPrimed) {
+                        ringPrimed = true
+                        diagnostic("PCM ring primed: " + (ringCount * 100 / ring.size) + "% buffered")
+                    }
                     fullFrameReady = true
                     break
                 }
-                val remaining = deadline - System.nanoTime()
-                if (remaining <= 0L) {
-                    // Once a stream has starved, return to the larger startup
-                    // prebuffer instead of repeatedly emitting isolated frames
-                    // from a nearly empty ring. The sender pauses its RTP clock
-                    // until this buffer has recovered.
-                    if (ringPrimed) {
-                        ringPrimed = false
-                        diagnostic("PCM ring starved; rebuffering before resuming playback")
-                    }
-                    break
+                if (waitingSinceNs == 0L) waitingSinceNs = System.nanoTime()
+                val now = System.nanoTime()
+                if (now - waitingSinceNs >= WAIT_LOG_INTERVAL_MS * 1_000_000L &&
+                    now - lastWaitLogNs >= WAIT_LOG_INTERVAL_MS * 1_000_000L) {
+                    lastWaitLogNs = now
+                    diagnostic("Waiting for decoder PCM: fill=" + (ringCount * 100 / ring.size) +
+                        "% eof=" + eof + " running=" + running)
                 }
                 try {
-                    ringLock.wait(remaining / 1_000_000L, (remaining % 1_000_000L).toInt())
+                    // Timed only for diagnostics; this is not a starvation deadline.
+                    ringLock.wait(250L)
                 } catch (_: InterruptedException) {
                     Thread.currentThread().interrupt()
                     break

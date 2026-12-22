@@ -426,10 +426,10 @@ class SettingsActivity : AppCompatActivity() {
         statusHandler.removeCallbacks(scanTimeout)
         statusHandler.postDelayed(scanTimeout, 30_000)
         if (app.btstackActive) {
-            if (!app.btstack.startInquiry(6)) finishScanUi("Bluetooth host is not ready. Wait a moment and retry.")
+            if (!app.btstack.startInquiry(4)) finishScanUi("Bluetooth host is not ready. Wait a moment and retry.")
             return
         }
-        a2dp.inquiry(5) { found ->
+        a2dp.inquiry(4) { found ->
             runOnUiThread {
                 finishScanUi(if (found.isEmpty()) "No headphones found. Put them in pairing mode and try again." else "Found ${found.size} device(s). Tap your headphones, then Pair & connect.")
                 scanResults.clear()

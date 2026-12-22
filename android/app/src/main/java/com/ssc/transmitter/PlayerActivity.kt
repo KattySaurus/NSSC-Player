@@ -111,6 +111,26 @@ class PlayerActivity : AppCompatActivity() {
         }
     }
 
+    private val decoderErrorListener: (String) -> Unit = { message ->
+        runOnUiThread {
+            val failedTrack = currentTrack
+            app.logBus.log("Playback decoder error for " +
+                (failedTrack?.name ?: "unknown track") + ": " + message)
+            player.close()
+            paused = false
+            if (failedTrack != null) {
+                Toast.makeText(this, "Skipping unreadable track: " + failedTrack.title,
+                    Toast.LENGTH_LONG).show()
+            }
+            val next = playbackQueue.next()
+            if (next != null) handler.post { playTrack(next) }
+            else {
+                PlaybackService.publishState(this, false, 0L)
+                refreshUi()
+            }
+        }
+    }
+
     private val finishedListener: () -> Unit = {
         runOnUiThread {
             val next = playbackQueue.next()
@@ -179,6 +199,7 @@ class PlayerActivity : AppCompatActivity() {
         }
 
         player.onFinished = finishedListener
+        player.onError = decoderErrorListener
         app.btstack.onRemoteCommand = remoteCommand
         app.maybeAutoConnect()
 
@@ -214,6 +235,7 @@ class PlayerActivity : AppCompatActivity() {
         try { unregisterReceiver(mediaReceiver) } catch (_: Exception) {}
         if (app.btstack.onRemoteCommand === remoteCommand) app.btstack.onRemoteCommand = null
         if (player.onFinished === finishedListener) player.onFinished = null
+        if (player.onError === decoderErrorListener) player.onError = null
         super.onDestroy()
     }
 
@@ -265,7 +287,7 @@ class PlayerActivity : AppCompatActivity() {
         app.btstackFound.clear()
         app.bluetoothScanActive = true
         app.bluetoothFlowStatus = "Scanning · put your headphones in pairing mode"
-        val started = try { app.btstack.startInquiry(6) } catch (t: Throwable) {
+        val started = try { app.btstack.startInquiry(4) } catch (t: Throwable) {
             app.logBus.log("Bluetooth scan failed: ${t.stackTraceToString().take(1000)}")
             false
         }
@@ -406,6 +428,7 @@ class PlayerActivity : AppCompatActivity() {
             val format = player.inspect(track.uri)
             val mode = a2dp.mode
             player.close()
+            player.onError = decoderErrorListener
             player.open(track.uri, mode.sampleRate, positionMs, format)
             player.looping = false
             a2dp.pcmSource = player
@@ -432,10 +455,17 @@ class PlayerActivity : AppCompatActivity() {
             refreshUi()
             app.logBus.log("Playing ${track.name}: source ${format.sampleRate}Hz/${format.bitsPerSample}-bit -> SSC ${mode.name}")
         } catch (t: Throwable) {
+            player.close()
             app.logBus.log("Playback failed for ${track.name}: ${t.javaClass.simpleName}: ${t.message}")
-            Toast.makeText(this, "Could not play ${track.name}: ${t.message}", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Skipping ${track.name}: ${t.message ?: "unsupported audio"}",
+                Toast.LENGTH_LONG).show()
             val next = playbackQueue.next()
-            if (next != null) playTrack(next)
+            if (next != null) handler.post { playTrack(next) }
+            else {
+                paused = false
+                PlaybackService.publishState(this, false, 0L)
+                refreshUi()
+            }
         }
     }
 

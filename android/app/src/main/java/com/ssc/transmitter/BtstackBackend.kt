@@ -485,7 +485,8 @@ class BtstackBackend(private val context: Context, private val hci: UsbHciManage
         }
     }
 
-    fun startInquiry(durationUnits: Int = 12): Boolean = running && nativeStartInquiry(durationUnits) != 0
+    fun startInquiry(durationUnits: Int = 4): Boolean =
+        running && nativeStartInquiry(durationUnits.coerceIn(2, 20)) != 0
     fun stopInquiry() { if (running) nativeStopInquiry() }
     fun connect(address: String): Boolean {
         if (!running) return false
