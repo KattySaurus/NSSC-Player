@@ -29,6 +29,9 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
         // Keep enough decoded audio to absorb transient storage/decoder scheduling
         // stalls without changing the SSC encoder clock or negotiated stream format.
         const val RING_SECONDS = 8
+        private const val STARTUP_BUFFER_MS = 500L
+        private const val STARVATION_WAIT_MS = 200L
+        private const val INITIAL_BUFFER_WAIT_MS = 1_500L
     }
 
     @Volatile var targetRate = 48000
@@ -302,7 +305,7 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
             val initialSkip = (positionBaseMs * sampleRate / 1000L).coerceAtLeast(0L)
             diagnostic("Using bundled libFLAC decoder: $fileName, mime=$mime, STREAMINFO=${flacBits}-bit, source=$sampleRate Hz/$channels channels, seek=${positionBaseMs}ms, path=${if (directInt32) "direct signed-24" else if (flac24Bit) "SoXR -> signed-24 staging" else "libFLAC integer -> float/resampler"}, SSC input=${if (targetRateHz == 96000) "24-bit UHQ" else "24-to-16-bit HiFi"}")
             decodeThread = Thread({
-                try { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_MORE_FAVORABLE) }
+                try { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO) }
                 catch (_: Exception) {}
                 decodeFlacLoop(uri, initialSkip)
             }, "flac-decode").apply {
@@ -358,7 +361,7 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
         codec = cd
         running = true
         decodeThread = Thread({
-            try { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_MORE_FAVORABLE) }
+            try { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO) }
             catch (_: Exception) {}
             decodeLoop(ex, cd)
         }, "file-decode").apply { isDaemon = true; start() }
@@ -682,10 +685,12 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
         var delivered = false
         var notifyFinished = false
         synchronized(ringLock) {
-            // Prime 200 ms before the first frame; after that, only wait briefly
-            // on starvation so the sender can pad a missed frame with silence.
-            val primeSamples = minOf(ring.size, targetRate * 2 / 5)
-            val deadline = System.nanoTime() + if (ringPrimed) 50_000_000L else 1_500_000_000L
+            // Keep a half-second decoded reserve. Screen-off scheduling jitter can
+            // otherwise trip the old 50 ms threshold and repeatedly pause the RTP clock.
+            val primeSamples = minOf(ring.size,
+                (targetRate.toLong() * 2L * STARTUP_BUFFER_MS / 1_000L).toInt())
+            val waitMs = if (ringPrimed) STARVATION_WAIT_MS else INITIAL_BUFFER_WAIT_MS
+            val deadline = System.nanoTime() + waitMs * 1_000_000L
             var fullFrameReady = false
             while (true) {
                 val terminal = !running || eof
@@ -782,8 +787,10 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
         var delivered = false
         var notifyFinished = false
         synchronized(ringLock) {
-            val primeSamples = minOf(intRing.size, targetRate * 2 / 5)
-            val deadline = System.nanoTime() + if (ringPrimed) 50_000_000L else 1_500_000_000L
+            val primeSamples = minOf(intRing.size,
+                (targetRate.toLong() * 2L * STARTUP_BUFFER_MS / 1_000L).toInt())
+            val waitMs = if (ringPrimed) STARVATION_WAIT_MS else INITIAL_BUFFER_WAIT_MS
+            val deadline = System.nanoTime() + waitMs * 1_000_000L
             var fullFrameReady = false
             while (true) {
                 val terminal = !running || eof
