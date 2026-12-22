@@ -255,17 +255,28 @@ class UsbHciManager(
         aclBufferCount = 1
         aclCredits = aclBufferCount
         running = true
-        commandWriterThread = Thread({ commandWriteLoop() }, "hci-command-writer")
-            .apply { isDaemon = true; start() }
-        aclWriterThread = Thread({ aclWriteLoop() }, "hci-acl-writer")
-            .apply { isDaemon = true; start() }
+        commandWriterThread = Thread({
+            setTransportThreadPriority()
+            commandWriteLoop()
+        }, "hci-command-writer").apply { isDaemon = true; start() }
+        aclWriterThread = Thread({
+            setTransportThreadPriority()
+            aclWriteLoop()
+        }, "hci-acl-writer").apply { isDaemon = true; start() }
         if (legacyUsbMode) {
-            eventReaderThread = Thread({ readLegacyEventLoop() }, "hci-event-reader")
-                .apply { isDaemon = true; start() }
-            aclReaderThread = Thread({ readLegacyAclLoop() }, "hci-acl-reader")
-                .apply { isDaemon = true; start() }
+            eventReaderThread = Thread({
+                setTransportThreadPriority()
+                readLegacyEventLoop()
+            }, "hci-event-reader").apply { isDaemon = true; start() }
+            aclReaderThread = Thread({
+                setTransportThreadPriority()
+                readLegacyAclLoop()
+            }, "hci-acl-reader").apply { isDaemon = true; start() }
         } else {
-            readerThread = Thread({ readLoop() }, "hci-bulk-reader").apply { isDaemon = true; start() }
+            readerThread = Thread({
+                setTransportThreadPriority()
+                readLoop()
+            }, "hci-bulk-reader").apply { isDaemon = true; start() }
         }
         return true
     }
@@ -296,6 +307,15 @@ class UsbHciManager(
         interruptIn = null
         legacyUsbMode = false
         onLog("Transport closed (interfaces released)")
+    }
+
+    /** Give USB I/O workers a modest scheduling advantage during screen-off playback. */
+    private fun setTransportThreadPriority() {
+        try {
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_MORE_FAVORABLE)
+        } catch (e: Exception) {
+            onLog("USB transport thread priority unavailable: ${e.message}")
+        }
     }
 
     private fun readLoop() {
