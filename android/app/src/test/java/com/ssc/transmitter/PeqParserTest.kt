@@ -21,7 +21,7 @@ class PeqParserTest {
     @Test fun rejectsUnsupportedPowerampTypes() {
         val json = """[{"name":"Bad","preamp":0,"parametric":true,"bands":[{"type":0,"channels":0,"frequency":100,"q":0.8,"gain":1.0,"color":0}]}]"""
         try { PeqParser.parse("bad.json", json); fail("expected unsupported type") }
-        catch (e: IllegalArgumentException) { assertTrue(e.message!!.contains("unsupported")) }
+        catch (e: IllegalArgumentException) { assertTrue(e.message!!.contains("cannot reproduce")) }
     }
 
     @Test fun skipsNeutralPowerampTonePlaceholders() {
