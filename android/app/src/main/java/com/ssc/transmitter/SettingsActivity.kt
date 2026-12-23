@@ -48,6 +48,8 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var scanButton: Button
     private lateinit var connectButton: Button
     private lateinit var pairingHint: TextView
+    private lateinit var manualAddressButton: Button
+    private var connectPending = false
     private var scanInProgress = false
     private val scanTimeout = Runnable { finishScanUi("Scan timed out. Select any devices found or try again.") }
 
@@ -68,7 +70,24 @@ class SettingsActivity : AppCompatActivity() {
     )
 
     private val statusListener: (String) -> Unit = { s ->
-        runOnUiThread { statusView.text = s; renderPairingHint(s) }
+        runOnUiThread {
+            statusView.text = s
+            renderPairingHint(s)
+            updateConnectState(s)
+        }
+    }
+
+    private fun updateConnectState(status: String) {
+        if (!connectPending) return
+        val s = status.lowercase()
+        val terminal = s.contains("streaming") || s.contains("connection failed") ||
+            s.contains("security setup failed") || s.contains("setup failed") ||
+            s.contains("disconnected") || s.contains("adapter removed")
+        if (terminal) {
+            connectPending = false
+            connectButton.isEnabled = true
+            connectButton.text = "Pair & connect"
+        }
     }
 
     private fun renderPairingHint(status: String = app.logBus.lastStatus) {
@@ -235,6 +254,16 @@ class SettingsActivity : AppCompatActivity() {
         }
         (scanList.parent as android.view.ViewGroup).addView(pairingHint, (scanList.parent as android.view.ViewGroup).indexOfChild(scanList))
         addrInput = findViewById(R.id.setAddrInput)
+        manualAddressButton = findViewById(R.id.setBtnManualAddress)
+        addrInput.visibility = android.view.View.GONE
+        manualAddressButton.setOnClickListener {
+            val show = addrInput.visibility != android.view.View.VISIBLE
+            addrInput.visibility = if (show) android.view.View.VISIBLE else android.view.View.GONE
+            manualAddressButton.text = if (show) "Hide manual address" else "Enter address manually"
+            if (show) addrInput.requestFocus()
+        }
+        scanList.contentDescription = "Nearby Bluetooth headphones. Tap one to select it."
+        deviceList.contentDescription = "USB Bluetooth adapters. Tap an adapter to open it."
         modeCards = findViewById(R.id.setModeCards)
         bitrateSpinner = findViewById(R.id.setBitrateSpinner)
         abrCheck = findViewById(R.id.setAbrCheck)
@@ -455,7 +484,9 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun onConnect() {
-        val addr = addrInput.text.toString().trim().ifEmpty { selectedAddr }
+        if (connectPending) return
+        val manualAddress = addrInput.text.toString().trim()
+        val addr = manualAddress.ifEmpty { selectedAddr }
         if (addr == null) {
             Toast.makeText(this, "Enter or scan a BD_ADDR first", Toast.LENGTH_SHORT).show()
             return
@@ -464,23 +495,37 @@ class SettingsActivity : AppCompatActivity() {
             Toast.makeText(this, "Open an adapter first", Toast.LENGTH_SHORT).show()
             return
         }
+        if (!addr.matches(Regex("(?i)^[0-9a-f]{2}(:[0-9a-f]{2}){5}$"))) {
+            addrInput.error = "Use AA:BB:CC:DD:EE:FF"
+            addrInput.visibility = android.view.View.VISIBLE
+            manualAddressButton.text = "Hide manual address"
+            return
+        }
+        addrInput.error = null
         prefs.edit().putString("lastAddr", addr).apply()
         app.logBus.log("Connect requested: $addr (mode=${a2dp.mode.name} " +
             "${a2dp.bitrate} bps cfg=0x%02X)".format(a2dp.mode.configByte))
+        connectPending = true
         connectButton.isEnabled = false
         connectButton.text = "Connecting…"
         pairingHint.text = "Connecting to $addr. Keep the earbuds awake and nearby."
-        if (app.btstackActive) {
+        val accepted = if (app.btstackActive) {
             app.btstack.configureAudio(a2dp.mode, a2dp.bitrate) { a2dp.pcmSource }
-            if (!app.btstack.connect(addr)) {
-                app.logBus.log("BTstack connection request was rejected; wait for its ready status and retry")
-                Toast.makeText(this, "BTstack is not ready yet; wait a moment and retry", Toast.LENGTH_LONG).show()
-            }
+            app.btstack.connect(addr)
         } else a2dp.connect(addr)
-        statusHandler.postDelayed({ if (!isFinishing) { connectButton.isEnabled = true; connectButton.text = "Pair & connect" } }, 1500)
+        if (!accepted) {
+            connectPending = false
+            connectButton.isEnabled = true
+            connectButton.text = "Pair & connect"
+            pairingHint.text = "Connection request rejected. Check the adapter status and retry."
+            Toast.makeText(this, "Bluetooth host rejected the connection request", Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun onDisconnect() {
+        connectPending = false
+        connectButton.isEnabled = true
+        connectButton.text = "Pair & connect"
         if (app.btstackActive) app.btstack.disconnect() else a2dp.disconnect()
     }
 
