@@ -53,7 +53,8 @@ class PlaybackService : Service() {
         @Volatile private var runningService: PlaybackService? = null
 
         fun publishTrack(context: Context, title: String, artist: String, album: String,
-                         durationMs: Long, uri: String, positionMs: Long = 0L) {
+                         durationMs: Long, uri: String, positionMs: Long = 0L,
+                         playing: Boolean = true) {
             val intent = Intent(context, PlaybackService::class.java).apply {
                 action = ACTION_UPDATE_TRACK
                 putExtra(EXTRA_TITLE, title)
@@ -62,7 +63,7 @@ class PlaybackService : Service() {
                 putExtra(EXTRA_DURATION, durationMs)
                 putExtra(EXTRA_URI, uri)
                 putExtra(EXTRA_POSITION, positionMs)
-                putExtra(EXTRA_PLAYING, true)
+                putExtra(EXTRA_PLAYING, playing)
             }
             androidx.core.content.ContextCompat.startForegroundService(context, intent)
         }
@@ -191,9 +192,10 @@ class PlaybackService : Service() {
                 durationMs = intent.getLongExtra(EXTRA_DURATION, 0L)
                 trackUri = intent.getStringExtra(EXTRA_URI)
                 positionMs = intent.getLongExtra(EXTRA_POSITION, 0L)
-                playing = true
+                playing = intent.getBooleanExtra(EXTRA_PLAYING, true)
                 ensureForeground()
-                acquirePlaybackWakeLock()
+                if (playing) acquirePlaybackWakeLock()
+                else releasePlaybackWakeLock("track changed while paused")
                 updateMetadata()
                 updatePlaybackState()
             }
