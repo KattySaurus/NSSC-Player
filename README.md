@@ -61,6 +61,6 @@ Use the built-in diagnostics if adapter discovery, pairing or streaming fails. W
 
 Original NSSC Player code is licensed under the MIT License; see [LICENSE](LICENSE). Third-party components retain their own licences and restrictions. **In particular, the included BTstack version is restricted to personal, non-commercial use.** That restriction means the complete bundled application cannot honestly be described as unrestricted, OSI-approved open-source software, and the MIT licence does not override it. See [third-party notices](THIRD_PARTY_NOTICES.md) before redistributing or using the bundled build commercially.
 
-NSSC Player is an independent community project and is not affiliated with or endorsed by Samsung. Samsung, Galaxy Buds and Samsung Seamless Codec are trademarks or product names of their respective owners.
+Credits to Qwen4-35B-A3B for doing part of the work and ChatGPT for doing the rest, couldn't have debugged this without them.
 
-The app is provided as-is, without warranty.
+
