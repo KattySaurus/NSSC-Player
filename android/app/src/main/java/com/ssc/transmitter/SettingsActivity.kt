@@ -201,58 +201,64 @@ class SettingsActivity : AppCompatActivity() {
         val diagnosticsPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             visibility = android.view.View.GONE
-            setPadding(dp(12), dp(8), dp(12), dp(8))
-            setBackgroundColor(0xFF171A20.toInt())
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(0xFF171A20.toInt())
+                cornerRadius = dp(16).toFloat()
+            }
+        }
+        statusCard = TextView(this).apply {
+            textSize = 11f
+            typeface = android.graphics.Typeface.MONOSPACE
+            setTextColor(0xFFB0B7C2.toInt())
+            setPadding(0, dp(4), 0, dp(10))
+            text = "status: starting"
         }
         diagnosticsPanel.addView(statusCard)
-        val closeBtn = findViewById<android.view.View>(R.id.setBtnClose)
-        (closeBtn.parent as android.view.ViewGroup).addView(
-            android.widget.Button(this, null, 0).apply {
-                text = "Parametric EQ presets"
-                textSize = 12f
-                isAllCaps = false
-                setOnClickListener { startActivity(Intent(this@SettingsActivity, PeqActivity::class.java)) }
-            }, (closeBtn.parent as android.view.ViewGroup).indexOfChild(closeBtn))
-        (closeBtn.parent as android.view.ViewGroup).addView(
-            android.widget.Button(this, null, 0).apply {
-                text = "Check for updates"
-                textSize = 12f
-                isAllCaps = false
-                setOnClickListener { NsscUpdater(this@SettingsActivity).check() }
-            }, (closeBtn.parent as android.view.ViewGroup).indexOfChild(closeBtn))
-        val diagnosticsCopyButton = android.widget.Button(this, null, 0).apply {
+        diagnosticsPanel.addView(android.widget.Button(this).apply {
             text = "Copy diagnostics"
-            textSize = 12f
+            textSize = 13f
             isAllCaps = false
+            minHeight = dp(44)
+            backgroundTintList = android.content.res.ColorStateList.valueOf(0xFF222630.toInt())
+            setTextColor(0xFFB8F36B.toInt())
             setOnClickListener { copyDiagnostics() }
-        }
-        diagnosticsPanel.addView(diagnosticsCopyButton)
-        val settingsParent = closeBtn.parent as android.view.ViewGroup
-        settingsParent.addView(diagnosticsPanel, settingsParent.indexOfChild(closeBtn))
-        settingsParent.addView(android.widget.Button(this, null, 0).apply {
-            text = "Diagnostics & troubleshooting"
-            textSize = 12f
+        })
+        val toolsButton = android.widget.Button(this).apply {
+            text = "More settings tools  ·  Updates & diagnostics"
+            textSize = 13f
             isAllCaps = false
-            setOnClickListener {
-                diagnosticsPanel.visibility =
-                    if (diagnosticsPanel.visibility == android.view.View.VISIBLE)
-                        android.view.View.GONE else android.view.View.VISIBLE
-            }
-        }, settingsParent.indexOfChild(closeBtn))
-        (closeBtn.parent as android.view.ViewGroup).addView(
-            android.widget.Button(this, null, 0).apply {
-                text = "Send feedback"
-                textSize = 12f
-                isAllCaps = false
-                setOnClickListener {
+            minHeight = dp(48)
+            backgroundTintList = android.content.res.ColorStateList.valueOf(0xFF222630.toInt())
+            setTextColor(0xFFB8F36B.toInt())
+            setOnClickListener { anchor ->
+                val menu = android.widget.PopupMenu(this@SettingsActivity, anchor)
+                menu.menu.add("Diagnostics & troubleshooting").setOnMenuItemClickListener {
+                    diagnosticsPanel.visibility =
+                        if (diagnosticsPanel.visibility == android.view.View.VISIBLE)
+                            android.view.View.GONE else android.view.View.VISIBLE
+                    true
+                }
+                menu.menu.add("Check for updates").setOnMenuItemClickListener {
+                    NsscUpdater(this@SettingsActivity).check()
+                    true
+                }
+                menu.menu.add("Send feedback").setOnMenuItemClickListener {
                     val issuesUrl = "https://github.com/KattySaurus/NSSC-Player/issues"
                     try {
                         startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(issuesUrl)))
-                    } catch (e: android.content.ActivityNotFoundException) {
+                    } catch (_: android.content.ActivityNotFoundException) {
                         Toast.makeText(this@SettingsActivity, "No browser is available to open the feedback page.", Toast.LENGTH_LONG).show()
                     }
+                    true
                 }
-            })
+                menu.show()
+            }
+        }
+        val settingsParent = statusView.parent as android.view.ViewGroup
+        val statusIndex = settingsParent.indexOfChild(statusView)
+        settingsParent.addView(toolsButton, statusIndex + 1)
+        settingsParent.addView(diagnosticsPanel, statusIndex + 2)
         deviceList = findViewById(R.id.setDeviceList)
         scanList = findViewById(R.id.setScanList)
         scanButton = findViewById(R.id.setBtnScan)
