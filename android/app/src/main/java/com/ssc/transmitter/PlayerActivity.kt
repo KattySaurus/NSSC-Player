@@ -181,7 +181,7 @@ class PlayerActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        volumePercent = prefs.getInt("volumePercent", 100).coerceIn(0, 100)
+        volumePercent = prefs.getInt("volumePercent", 30).coerceIn(0, 100)
         replayGainEnabled = prefs.getBoolean("replayGainEnabled", true)
         player.volumePercent = volumePercent
         if (Build.VERSION.SDK_INT >= 33 &&
