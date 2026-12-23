@@ -98,6 +98,19 @@ class PlayerActivity : AppCompatActivity() {
     private val statusListener: (String) -> Unit = { runOnUiThread { refreshUi() } }
     private val remoteCommand: (Int, Boolean) -> Unit = { operation, pressed ->
         if (pressed) runOnUiThread {
+            // Buds4 Pro touch gestures arrive through AVRCP as standard remote
+            // operations. Log the press edge only; release events are ignored.
+            val action = when (operation) {
+                0x41 -> "volume up"
+                0x42 -> "volume down"
+                0x44 -> "play"
+                0x45 -> "stop"
+                0x46 -> "pause"
+                0x4B -> "next track"
+                0x4C -> "previous track"
+                else -> "unknown 0x${operation.toString(16)}"
+            }
+            app.logBus.log("Earbud AVRCP command: $action")
             when (operation) {
                 0x41 -> setVolume(volumePercent + 5)
                 0x42 -> setVolume(volumePercent - 5)
@@ -558,7 +571,7 @@ class PlayerActivity : AppCompatActivity() {
             if (next != null) handler.post { playTrack(next) }
             else {
                 paused = false
-                PlaybackService.publishState(this, false, 0L)
+                PlaybackService.publishState(this, false, 0L, releaseWakeLock = true, reason = "track start failed")
                 refreshUi()
             }
         }
@@ -644,7 +657,7 @@ class PlayerActivity : AppCompatActivity() {
             player.close()
             paused = false
             persistPlaybackSession(currentTrack?.durationMs ?: 0L)
-            PlaybackService.publishState(this, false, currentTrack?.durationMs ?: 0L)
+            PlaybackService.publishState(this, false, currentTrack?.durationMs ?: 0L, releaseWakeLock = true, reason = "queue ended")
             refreshUi()
         }
     }
