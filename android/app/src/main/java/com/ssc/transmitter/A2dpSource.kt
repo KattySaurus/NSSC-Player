@@ -465,7 +465,8 @@ class A2dpSource(
                     onLog("Connection complete: status=0x%02X handle=0x%04X %s".format(status, handle, addrHex))
                     val isTarget = targetAddr != null &&
                         addrHex.equals(Hci.bdAddrString(targetAddr!!), true)
-                    if (status == 0 && isTarget) {
+                    if (status == 0 && isTarget && state == State.CONNECTING &&
+                        !intentionalDisconnect) {
                         aclHandle = handle
                         l2cap.setHandle(handle)
                         connectedAddress = addrHex
@@ -473,6 +474,13 @@ class A2dpSource(
                         encryptionEnabled = p[10].toInt() and 0xFF
                         encryptionStatus = if (encryptionEnabled == 0) -1 else 0
                         btExecutor.execute { authenticateAndSetup(handle) }
+                    } else if (status == 0 && isTarget) {
+                        // A connection can complete just as the user cancels, or
+                        // after the controller has already rejected the attempt.
+                        // Tear down that late ACL instead of silently reconnecting.
+                        onLog("Ignoring late connection completion for $addrHex; state=$state manual=$intentionalDisconnect")
+                        hci.sendCommand(0x01, 0x0006,
+                            byteArrayOf(handle.toByte(), (handle shr 8).toByte(), 0x13))
                     } else if (status != 0 && isTarget) {
                         state = State.ERROR
                         onStatus("connection failed status=0x%02X".format(status))
