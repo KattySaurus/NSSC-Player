@@ -57,8 +57,15 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var deviceAdapter: ArrayAdapter<String>
     private lateinit var scanAdapter: ArrayAdapter<String>
     private val prefs by lazy { getSharedPreferences("ssc_transmitter", MODE_PRIVATE) }
-    // Public release supports the two 24-bit SSC modes only.
-    private val codecModes = listOf(A2dpSource.MODE_UHQ96, A2dpSource.MODE_HIFI48)
+    // All four negotiated SSC modes are supported. The 24-bit modes retain
+    // their wide-PCM paths; Standard modes down-convert high-resolution sources
+    // to signed PCM16 in FilePlayer before the standard SSC encoder.
+    private val codecModes = listOf(
+        A2dpSource.MODE_UHQ96,
+        A2dpSource.MODE_HIFI48,
+        A2dpSource.MODE_48,
+        A2dpSource.MODE_44
+    )
 
     private val statusListener: (String) -> Unit = { s ->
         runOnUiThread { statusView.text = s; renderPairingHint(s) }
@@ -266,11 +273,12 @@ class SettingsActivity : AppCompatActivity() {
             }
         }
 
-        // Restore only a supported 24-bit mode. Older Standard SSC selections
-        // are migrated to UHQ rather than being mapped to the wrong mode by index.
+        // Restore by the negotiated config byte, not a stale list index.
+        // Unknown/legacy values default to UHQ; all four supported modes remain
+        // selectable and previously saved Standard SSC modes are restored.
         val savedConfig = prefs.getInt("sscModeConfig", -1)
         val savedMode = codecModes.indexOfFirst { it.configByte == savedConfig }
-            .takeIf { it >= 0 } ?: 0
+            .takeIf { it >= 0 } ?: codecModes.indexOf(A2dpSource.MODE_UHQ96)
         applyCodecSelection(savedMode, persist = false)
 
         // Dynamic (adaptive) bitrate toggle
