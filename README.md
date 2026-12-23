@@ -8,8 +8,9 @@ NSSC Player is an experimental Android music player that sends local audio to co
 
 ## Features
 
-- SSC **UHQ** — 96 kHz, 24-bit.
+- SSC **Standard** — 44.1 or 48 kHz, 16-bit.
 - SSC **HiFi** — 48 kHz, 24-bit.
+- SSC **UHQ** — 96 kHz, 24-bit.
 - Local music library and folder browsing.
 - Playback queue, queue reordering, shuffle and folder-scoped playback.
 - Background playback and Android media-session controls.
@@ -17,7 +18,7 @@ NSSC Player is an experimental Android music player that sends local audio to co
 - USB adapter discovery, pairing and connection diagnostics.
 - Manual update checking and GitHub issue feedback.
 
-**Standard SSC is intentionally disabled in v0.8.0.** It will be reconsidered in a later release after its 24-bit-to-16-bit conversion path is fixed and tested.
+**Standard SSC is available in the current development branch.** It accepts 16-bit sources directly and down-converts 24-bit sources to PCM16 before encoding. The 24-bit FLAC direct-decoder path has been repaired, but Standard-mode playback still needs validation on the target phone and earbuds before being treated as release-ready.
 
 ## Requirements
 
@@ -40,13 +41,13 @@ Development has primarily used a REDMAGIC 11S Pro, a Realtek RTL8761BU USB Bluet
 4. Open NSSC Player and grant USB access when prompted.
 5. Put your supported Galaxy Buds into pairing mode.
 6. Open the Bluetooth section in Settings, scan, then pair and connect.
-7. Choose UHQ or HiFi and start playback.
+7. Choose Standard, HiFi or UHQ and start playback. Use Standard when you specifically want the regular 16-bit SSC modes.
 
 An earlier development APK may not accept an in-place update if it was signed with a different key or has a higher version code. Back up anything important before reinstalling.
 
 ## Known limitations
 
-- Only SSC UHQ and HiFi are enabled in this release.
+- Standard SSC has been restored in the current development branch; verify 24-bit-file down-conversion on your device before relying on it.
 - A compatible external USB Bluetooth adapter is required.
 - Adapter and earbud compatibility is not universal.
 - USB power, OTG behaviour and background-process policies vary by phone.
