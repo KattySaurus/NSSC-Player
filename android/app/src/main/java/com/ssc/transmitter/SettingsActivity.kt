@@ -261,6 +261,10 @@ class SettingsActivity : AppCompatActivity() {
         settingsParent.addView(diagnosticsPanel, statusIndex + 2)
         deviceList = findViewById(R.id.setDeviceList)
         scanList = findViewById(R.id.setScanList)
+        // Headphone discovery and pairing live in the dedicated Bluetooth tab.
+        // Keep the legacy views initialised for compatibility, but do not show a
+        // second pairing interface in Settings.
+        (scanList.parent?.parent as? android.view.View)?.visibility = android.view.View.GONE
         scanButton = findViewById(R.id.setBtnScan)
         connectButton = findViewById(R.id.setBtnConnect)
         pairingHint = TextView(this).apply {
