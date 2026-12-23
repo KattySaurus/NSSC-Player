@@ -75,6 +75,7 @@ class A2dpSource(
     @Volatile var bitrate: Int = MODE_UHQ96.defaultBitrate
     @Volatile var pcmSource: PcmSource? = null
     @Volatile var autoReconnect = true
+    @Volatile private var intentionalDisconnect = false
 
     /** Best-effort adaptive bitrate: when PCM underruns appear the encoder
      *  steps down to the next lower rate in the current mode's range, and
@@ -286,6 +287,7 @@ class A2dpSource(
     fun connect(addrHex: String): Boolean {
         val addr = parseAddr(addrHex) ?: run { onLog("connect: bad address $addrHex"); return false }
         targetAddr = addr
+        intentionalDisconnect = false
         hci.rawTraceEnabled = true
         onLog("RAW TRACE START: capturing HCI events and ACL traffic through AVDTP setup")
         encryptionEnabled = 0
@@ -321,11 +323,16 @@ class A2dpSource(
 
     fun disconnect() {
         btExecutor.execute {
+            intentionalDisconnect = true
             val h = aclHandle
             if (h >= 0) {
                 stopStreaming()
                 teardownAvdtp()
                 hci.sendCommand(0x01, 0x0006, byteArrayOf(h.toByte(), (h shr 8).toByte(), 0x13)) // Disconnect, reason=remote user ended
+            } else if (state == State.CONNECTING) {
+                // Cancel an in-flight page procedure too; otherwise a late
+                // Connection Complete can leave the controller linked after UI disconnect.
+                targetAddr?.let { hci.sendCommand(0x01, 0x0008, it) } // Create_Connection_Cancel
             }
             state = State.IDLE
             connectedAddress = null
@@ -490,7 +497,7 @@ class A2dpSource(
                         connectedAddress = null
                         aclHandle = -1
                         onStatus("disconnected (reason=0x%02X)".format(reason))
-                        if (autoReconnect && status == 0 && targetAddr != null) {
+                        if (autoReconnect && !intentionalDisconnect && status == 0 && targetAddr != null) {
                             onStatus("reconnecting in 3 s ...")
                             btExecutor.execute {
                                 Thread.sleep(3000)
