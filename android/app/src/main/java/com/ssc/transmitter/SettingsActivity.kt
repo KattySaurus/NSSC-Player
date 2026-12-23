@@ -294,11 +294,20 @@ class SettingsActivity : AppCompatActivity() {
 
         scanAdapter = ArrayAdapter(this, android.R.layout.simple_list_item_1)
         scanList.adapter = scanAdapter
+        scanList.choiceMode = ListView.CHOICE_MODE_SINGLE
+        // Saved link keys make repeat connections possible without another scan.
+        app.pairedAddresses().forEach { address ->
+            scanResults.add(A2dpSource.DiscoveredDevice(address, "Previously paired"))
+            scanAdapter.add("Previously paired\\n$address")
+        }
+        scanAdapter.notifyDataSetChanged()
         scanList.setOnItemClickListener { _, _, pos, _ ->
             if (pos < scanResults.size) {
+                scanList.setItemChecked(pos, true)
                 selectedAddr = scanResults[pos].address
                 addrInput.setText(selectedAddr)
-                pairingHint.text = "Selected " + (scanResults[pos].name?.takeIf { it.isNotBlank() } ?: "headphones") + " (" + selectedAddr + "). Tap Pair & connect."
+                val label = scanResults[pos].name?.takeIf { it.isNotBlank() } ?: "headphones"
+                pairingHint.text = "Selected $label. Tap Pair & connect."
             }
         }
 
