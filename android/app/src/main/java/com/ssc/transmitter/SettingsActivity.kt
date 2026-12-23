@@ -93,14 +93,25 @@ class SettingsActivity : AppCompatActivity() {
     private fun renderPairingHint(status: String = app.logBus.lastStatus) {
         val value = status.lowercase()
         pairingHint.text = when {
-            value.contains("streaming") -> "Connected and streaming SSC audio. You can return to the player."
-            value.contains("pairing") -> "Pairing with your headphones… NSSC handles pairing automatically. Accept any confirmation shown by the earbuds."
-            value.contains("paired") && (value.contains("secur") || value.contains("authenticat")) -> "Paired. Securing the Bluetooth link before opening the audio connection…"
-            value.contains("paired") -> "Headphones paired. NSSC saved the pairing key for future connections."
-            value.contains("connected to") || value.contains("connecting") -> "Connected to the earbuds. Completing pairing and Bluetooth security… Keep them nearby."
-            value.contains("failed") || value.contains("error") -> "Connection needs attention: $status. Check pairing mode and try again."
-            value.contains("disconnect") -> "Not connected. Select your headphones and tap Pair & connect."
-            else -> "Select your headphones below, then tap Pair & connect. First-time pairing is automatic; later connections reuse the saved key."
+            value.contains("streaming") || value.contains("stream started") ->
+                "Connected and streaming SSC audio. You can return to the player."
+            value.contains("a2dp stream open") ->
+                "Bluetooth link established. Finishing SSC stream setup…"
+            value.contains("pairing") ->
+                "Pairing with your headphones… Keep them nearby and accept any confirmation shown by the earbuds."
+            value.contains("paired") && (value.contains("secur") || value.contains("authenticat")) ->
+                "Paired. Securing the Bluetooth link before opening the audio connection…"
+            value.contains("paired") || value.contains("pairing complete") ->
+                "Bluetooth pairing complete. NSSC is setting up the audio connection…"
+            value.contains("connected to") || value.contains("acl connected") ||
+                value.contains("signalling connected") || value.contains("connecting") ->
+                "Bluetooth link established. Completing audio setup… Keep the earbuds nearby."
+            value.contains("failed") || value.contains("error") ->
+                "Connection needs attention: $status. Check pairing mode and try again."
+            value.contains("disconnect") ->
+                "Not connected. Select your headphones or a saved pairing, then tap Pair & connect."
+            else ->
+                "Select your headphones below, then tap Pair & connect. Saved pairings can reconnect without scanning."
         }
     }
 
