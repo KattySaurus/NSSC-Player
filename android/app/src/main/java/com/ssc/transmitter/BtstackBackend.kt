@@ -310,9 +310,9 @@ class BtstackBackend(private val context: Context, private val hci: UsbHciManage
                             onLog("BTstack media queue has remained blocked for ${waitedNs / 1_000_000L} ms; holding the audio clock until it drains")
                         }
                         // Do not kill the encoder worker on a temporary transport
-                        // stall. Keep the RTP clock frozen and sleep lightly; if
-                        // can-send resumes, this same worker continues cleanly.
-                        try { Thread.sleep(10) } catch (_: InterruptedException) { break }
+                        // stall. Keep the RTP clock frozen and recheck promptly;
+                        // a 10 ms poll could consume most of a 48 kHz SSC frame.
+                        try { Thread.sleep(1) } catch (_: InterruptedException) { break }
                     }
                     if (!audioRunning.get() || generation != audioGeneration.get()) break
                     if (queueWaitStarted != 0L) {
