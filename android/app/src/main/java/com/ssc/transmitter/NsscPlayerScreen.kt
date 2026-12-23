@@ -170,25 +170,14 @@ fun NsscPlayerScreen(
 private fun TopBar(state: PlayerUiState, onEqualizer: () -> Unit, onSettings: () -> Unit,
                    onSleepTimer: (Int) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 16.dp),
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 2.dp, bottom = 2.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Surface(
-            color = NsscSurfaceHigh,
-            shape = RoundedCornerShape(12.dp),
-            modifier = Modifier.size(38.dp)
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(Icons.Rounded.GraphicEq, contentDescription = "NSSC",
-                    tint = NsscAccent, modifier = Modifier.size(25.dp))
-            }
-        }
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text("NSSC", fontSize = 23.sp, fontWeight = FontWeight.Black, letterSpacing = 1.5.sp)
-            Text("SSC but without the Samsung", fontSize = 9.sp,
-                color = NsscMuted, letterSpacing = 0.05.sp, maxLines = 1,
-                overflow = TextOverflow.Ellipsis)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(0.dp)) {
+            Text("NSSC", fontSize = 22.sp, fontWeight = FontWeight.Black,
+                letterSpacing = 1.2.sp, maxLines = 1, softWrap = false)
+            Text("SSC but without the Samsung", fontSize = 10.sp,
+                color = NsscMuted, maxLines = 1, softWrap = false)
         }
         Surface(
             color = if (state.adapterReady) Color(0xFF20321A) else NsscSurfaceHigh,
@@ -271,13 +260,14 @@ private fun NowPlayingScreen(
     val track = state.currentTrack
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-            .padding(horizontal = 22.dp),
+            .padding(horizontal = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Spacer(Modifier.height(4.dp))
+        Spacer(Modifier.height(0.dp))
         if (state.sourceSpecs.isNotBlank()) {
             Text(state.sourceSpecs, color = NsscMuted, fontSize = 11.sp,
-                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp))
+                modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                softWrap = true, maxLines = Int.MAX_VALUE)
         }
         Surface(
             modifier = Modifier.fillMaxWidth(0.68f).aspectRatio(1f).heightIn(max = 210.dp),
@@ -305,15 +295,16 @@ private fun NowPlayingScreen(
                         repeatDelayMillis = 1_800,
                         velocity = 32.dp
                     ),
-                    fontSize = 23.sp,
+                    fontSize = 22.sp,
                     fontWeight = FontWeight.Bold,
-                    maxLines = 1
+                    maxLines = 3,
+                    softWrap = true
                 )
                 Text(
                     listOfNotNull(track?.artist, track?.album?.takeIf { it.isNotBlank() })
                         .joinToString("  •  ").ifBlank { "Choose music from your library" },
                     color = NsscMuted, fontSize = 13.sp,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis
+                    maxLines = 3, softWrap = true
                 )
             }
             if (state.shuffleScope != ShuffleScope.OFF) {
