@@ -208,10 +208,13 @@ class PlayerActivity : AppCompatActivity() {
                     onImportPlaylist = { importPlaylistPicker.launch(arrayOf("audio/x-mpegurl", "audio/mpegurl", "audio/x-m3u", "text/plain")) },
                     onExportPlaylist = { exportPlaylistPicker.launch("NSSC-Queue.m3u8") },
                     onSleepTimer = { minutes ->
-                        if (player.isPlaying) {
+                        if (minutes == 0) {
+                            PlaybackService.setSleepTimer(this, 0)
+                            Toast.makeText(this, "Sleep timer cancelled", Toast.LENGTH_SHORT).show()
+                        } else if (player.isPlaying) {
                             PlaybackService.setSleepTimer(this, minutes)
-                            Toast.makeText(this, if (minutes == 0) "Sleep timer cancelled"
-                                else "Sleep timer set for $minutes minutes", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(this, "Sleep timer set for $minutes minutes",
+                                Toast.LENGTH_SHORT).show()
                         } else {
                             Toast.makeText(this, "Start playback before setting a sleep timer",
                                 Toast.LENGTH_SHORT).show()
