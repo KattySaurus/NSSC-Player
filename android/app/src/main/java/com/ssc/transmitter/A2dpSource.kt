@@ -799,7 +799,11 @@ class A2dpSource(
         if (!streaming.compareAndSet(false, true)) return
         underruns = 0
         framesSent = 0
-        streamThread = Thread({ streamLoop() }, "ssc-stream").apply { isDaemon = true; start() }
+        streamThread = Thread({
+            try { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO) }
+            catch (e: Exception) { onLog("SSC stream audio priority unavailable: ${e.message}") }
+            streamLoop()
+        }, "ssc-stream").apply { isDaemon = true; start() }
     }
 
     private fun stopStreaming() {
