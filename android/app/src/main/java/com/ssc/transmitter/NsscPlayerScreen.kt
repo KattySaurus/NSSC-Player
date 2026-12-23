@@ -173,9 +173,20 @@ private fun TopBar(state: PlayerUiState, onEqualizer: () -> Unit, onSettings: ()
         Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        Surface(
+            color = NsscSurfaceHigh,
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.size(38.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.GraphicEq, contentDescription = "NSSC",
+                    tint = NsscAccent, modifier = Modifier.size(25.dp))
+            }
+        }
+        Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text("NSSC", fontSize = 23.sp, fontWeight = FontWeight.Black, letterSpacing = 1.5.sp)
-            Text("SSC, minus the Samsung.", fontSize = 9.sp,
+            Text("SSC but without the Samsung", fontSize = 9.sp,
                 color = NsscMuted, letterSpacing = 0.05.sp, maxLines = 1,
                 overflow = TextOverflow.Ellipsis)
         }
@@ -455,11 +466,15 @@ private fun LibraryScreen(
     onShuffleAll: () -> Unit,
     onQueueTrack: (Track) -> Unit
 ) {
+    var searchQuery by remember { mutableStateOf("") }
     val directTracks = FolderBrowser.tracksInFolder(state.tracks, state.currentFolder) { it.folderPath }
+        .filter { searchQuery.isBlank() || it.title.contains(searchQuery, true) ||
+            it.artist.contains(searchQuery, true) || it.album.contains(searchQuery, true) }
     val folderTreeTracks = if (state.currentFolder.isBlank()) state.tracks else state.tracks.filter {
         it.folderPath == state.currentFolder || it.folderPath.startsWith("${state.currentFolder}/")
     }
     val folders = FolderBrowser.childFolders(state.tracks.map { it.folderPath }, state.currentFolder)
+        .filter { searchQuery.isBlank() || it.name.contains(searchQuery, true) }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically) {
@@ -476,6 +491,29 @@ private fun LibraryScreen(
                 Icon(Icons.Rounded.Refresh, "Rescan folder")
             }
         }
+        OutlinedTextField(
+            value = searchQuery,
+            onValueChange = { searchQuery = it },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
+            singleLine = true,
+            shape = RoundedCornerShape(14.dp),
+            placeholder = { Text("Search tracks and folders", color = NsscMuted) },
+            leadingIcon = { Icon(Icons.Rounded.Search, null, tint = NsscMuted) },
+            trailingIcon = {
+                if (searchQuery.isNotEmpty()) {
+                    IconButton(onClick = { searchQuery = "" }) {
+                        Icon(Icons.Rounded.Close, "Clear search", tint = NsscMuted)
+                    }
+                }
+            },
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = NsscAccent,
+                unfocusedBorderColor = NsscSurfaceHigh,
+                focusedContainerColor = NsscSurface,
+                unfocusedContainerColor = NsscSurface,
+                cursorColor = NsscAccent
+            )
+        )
         if (state.tracks.isNotEmpty()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -531,6 +569,13 @@ private fun LibraryScreen(
         } else {
             LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (folders.isEmpty() && directTracks.isEmpty()) {
+                    item {
+                        Text("No matches in this folder.", color = NsscMuted,
+                            modifier = Modifier.fillMaxWidth().padding(24.dp),
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                    }
+                }
                 items(folders, key = { "folder:${it.path}" }) { folder ->
                     val cover = state.tracks.firstOrNull {
                         (it.folderPath == folder.path || it.folderPath.startsWith("${folder.path}/")) &&
