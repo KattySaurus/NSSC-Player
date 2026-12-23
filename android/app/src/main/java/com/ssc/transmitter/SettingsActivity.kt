@@ -431,7 +431,7 @@ class SettingsActivity : AppCompatActivity() {
         val found = app.btstackFound.toList()
         val labels = found.map { d ->
             val name = d.name.ifBlank { "Name not yet available" }
-            "$name\\n${d.address}  RSSI ${d.rssi} dBm"
+            "$name\n${d.address}  RSSI ${d.rssi} dBm"
         }
         val current = (0 until scanAdapter.count).map { scanAdapter.getItem(it) }
         if (labels != current) {
@@ -487,7 +487,7 @@ class SettingsActivity : AppCompatActivity() {
                 if (found.isEmpty()) scanAdapter.add("No devices found. Try again with headphones in pairing mode.")
                 else found.forEach { device ->
                     val label = device.name?.takeIf { it.isNotBlank() } ?: "Name unavailable"
-                    scanAdapter.add("$label\\n${device.address}")
+                    scanAdapter.add("$label\n${device.address}")
                 }
                 scanAdapter.notifyDataSetChanged()
                 app.logBus.log("Scan done: ${found.size} device(s). Select one, then Pair & connect.")
