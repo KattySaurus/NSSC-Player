@@ -427,19 +427,31 @@ class SettingsActivity : AppCompatActivity() {
     // ------------------------------------------------------------------ discovery
 
     private fun refreshBtstackScanResults() {
-        if (!app.btstackActive || app.btstackFound.isEmpty()) return
+        if (!app.btstackActive) return
         val found = app.btstackFound.toList()
         val labels = found.map { d ->
             val name = d.name.ifBlank { "Name not yet available" }
             "$name\\n${d.address}  RSSI ${d.rssi} dBm"
         }
         val current = (0 until scanAdapter.count).map { scanAdapter.getItem(it) }
-        if (labels == current) return
-        scanResults.clear()
-        scanResults.addAll(found.map { A2dpSource.DiscoveredDevice(it.address, it.name.takeIf { n -> n.isNotBlank() }) })
-        scanAdapter.clear()
-        labels.forEach { scanAdapter.add(it) }
-        scanAdapter.notifyDataSetChanged()
+        if (labels != current) {
+            scanResults.clear()
+            scanResults.addAll(found.map {
+                A2dpSource.DiscoveredDevice(it.address, it.name.takeIf { n -> n.isNotBlank() })
+            })
+            scanAdapter.clear()
+            if (labels.isEmpty() && app.btstackStatus.contains("scan complete", true)) {
+                scanAdapter.add("No devices found. Put your earbuds in pairing mode and scan again.")
+            } else {
+                labels.forEach { scanAdapter.add(it) }
+            }
+            scanAdapter.notifyDataSetChanged()
+        }
+        if (app.btstackStatus.contains("scan complete", ignoreCase = true)) {
+            finishScanUi(if (found.isEmpty())
+                "No headphones found. Put them in pairing mode and try again."
+            else "Found ${found.size} device(s). Tap your headphones, then Pair & connect.")
+        }
     }
 
     private fun onScan() {
