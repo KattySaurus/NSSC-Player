@@ -264,11 +264,6 @@ private fun NowPlayingScreen(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Spacer(Modifier.height(0.dp))
-        if (state.sourceSpecs.isNotBlank()) {
-            Text(state.sourceSpecs, color = NsscMuted, fontSize = 11.sp,
-                modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
-                softWrap = true, maxLines = Int.MAX_VALUE)
-        }
         Surface(
             modifier = Modifier.fillMaxWidth(0.68f).aspectRatio(1f).heightIn(max = 210.dp),
             shape = RoundedCornerShape(24.dp),
@@ -314,6 +309,11 @@ private fun NowPlayingScreen(
                 Icon(Icons.Rounded.QueueMusic, "Open playback queue",
                     tint = if (state.queuedTracks.isNotEmpty()) NsscAccent else NsscMuted)
             }
+        }
+        if (state.sourceSpecs.isNotBlank()) {
+            Text(state.sourceSpecs, color = NsscMuted, fontSize = 11.sp,
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 6.dp),
+                softWrap = true, maxLines = Int.MAX_VALUE)
         }
         Spacer(Modifier.height(7.dp))
         val duration = state.durationMs.coerceAtLeast(0L)
@@ -732,18 +732,16 @@ private fun BluetoothScreen(
         Text("USB HCI → BTstack → Samsung Seamless Codec", color = NsscMuted, fontSize = 12.sp)
         Spacer(Modifier.height(12.dp))
         StatusCard("USB adapter", state.adapterName,
-            if (state.adapterReady) "USB interface open" else "Plug in the USB Bluetooth adapter",
+            if (state.adapterReady) "Ready" else "Connect your USB Bluetooth adapter",
             state.adapterReady)
-        StatusCard("BTstack host", state.btstackStatus,
-            if (state.btstackReady) "Host initialisation completed" else state.bluetoothFlowStatus,
-            state.btstackReady)
-        StatusCard("Earbuds / AVRCP", state.connectionStatus,
-            if (state.absoluteVolumeActive) "Absolute volume connected · earbud and phone volume stay synchronised"
-            else "Enable Buds touch controls in Galaxy Wearable for play/pause, next, previous and volume commands",
+        StatusCard("Bluetooth connection",
+            if (state.sscReady) "Connected · SSC ready" else state.connectionStatus,
+            when {
+                state.sscReady -> "Audio is streaming to your earbuds"
+                state.btstackReady -> "Ready to scan and pair"
+                else -> state.bluetoothFlowStatus
+            },
             state.connectionStatus.contains("connected", true) || state.sscReady)
-        StatusCard("SSC audio transport", if (state.sscReady) "SSC stream ready" else "Not streaming",
-            if (state.sscReady) "A2DP media transport negotiated" else "Connect headphones to negotiate SSC",
-            state.sscReady)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Button(onClick = onScan, modifier = Modifier.weight(1f),
                 enabled = state.adapterReady && state.btstackReady,
@@ -781,8 +779,7 @@ private fun BluetoothScreen(
                             Text(device.name.ifBlank { "Unknown Bluetooth device" },
                                 fontWeight = FontWeight.SemiBold, maxLines = 1,
                                 overflow = TextOverflow.Ellipsis)
-                            Text("${device.address} · RSSI ${device.rssi} dBm",
-                                color = NsscMuted, fontSize = 10.sp)
+                            Text("Available to pair", color = NsscMuted, fontSize = 11.sp)
                         }
                         Button(onClick = { onConnect(device.address) },
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)) {
@@ -794,16 +791,8 @@ private fun BluetoothScreen(
         }
         Spacer(Modifier.height(20.dp))
         HorizontalDivider(color = NsscSurfaceHigh)
-        Spacer(Modifier.height(16.dp))
-        Text("PAIRING GUIDE", color = NsscAccent, fontSize = 11.sp,
-            fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
-        Spacer(Modifier.height(10.dp))
-        PairingStep("1", "Put your supported Galaxy Buds into pairing mode.")
-        PairingStep("2", "Press Scan and wait for your Buds' name to appear under Nearby devices.")
-        PairingStep("3", "Tap Pair & connect next to your Buds. Once connected, the Buds4 Pro should show two blue flashes.")
-        PairingStep("4", "Enjoy Samsung Seamless Codec (SSC) audio!")
         Spacer(Modifier.height(12.dp))
-        Text("Keep your Buds nearby and in pairing mode while scanning. The USB adapter and BTstack host must both be ready before pairing.",
+        Text("Put your Galaxy Buds into pairing mode, tap Scan, then choose them from the list.",
             color = NsscMuted, fontSize = 12.sp)
     }
 }
