@@ -394,6 +394,9 @@ private fun NowPlayingScreen(
                 activeTrackColor = NsscAccent
             )
         )
+        Text("Use your Buds' touch and volume controls too. NSSC responds to AVRCP play/pause, next, previous and volume commands.",
+            color = NsscMuted, fontSize = 10.sp,
+            modifier = Modifier.fillMaxWidth().padding(top = 2.dp))
         Row(
             Modifier.fillMaxWidth().padding(top = 4.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -745,7 +748,7 @@ private fun BluetoothScreen(
             state.btstackReady)
         StatusCard("Earbuds / AVRCP", state.connectionStatus,
             if (state.absoluteVolumeActive) "Absolute volume connected · earbud and phone volume stay synchronised"
-            else "Volume is controlled by your earbuds or phone",
+            else "Enable Buds touch controls in Galaxy Wearable for play/pause, next, previous and volume commands",
             state.connectionStatus.contains("connected", true) || state.sscReady)
         StatusCard("SSC audio transport", if (state.sscReady) "SSC stream ready" else "Not streaming",
             if (state.sscReady) "A2DP media transport negotiated" else "Connect headphones to negotiate SSC",
