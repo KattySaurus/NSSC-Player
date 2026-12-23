@@ -32,6 +32,9 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
         // Prime with enough PCM to absorb background scheduling and storage stalls.
         // Reads now block until data or a terminal state; a 200 ms deadline caused false underruns.
         private const val STARTUP_BUFFER_MS = 750L
+        // Re-prime only after the ring falls below this low-water mark; using
+        // the startup threshold itself would cause a needless wait every frame.
+        private const val REPRIME_BUFFER_MS = 200L
         private const val WAIT_LOG_INTERVAL_MS = 5_000L
         private const val MAX_PCM_STALL_MS = 15_000L
     }
@@ -705,6 +708,8 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
             // normal Android scheduling jitter into repeated RTP-clock resets.
             val primeSamples = minOf(ring.size,
                 (targetRate.toLong() * 2L * STARTUP_BUFFER_MS / 1_000L).toInt())
+            val lowWaterSamples = minOf(primeSamples,
+                (targetRate.toLong() * 2L * REPRIME_BUFFER_MS / 1_000L).toInt())
             var fullFrameReady = false
             var waitingSinceNs = 0L
             var lastWaitLogNs = 0L
@@ -777,7 +782,7 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
                 // Once the reserve has been consumed, require the full startup
                 // prebuffer again before feeding another SSC frame. Without this,
                 // ringPrimed stayed true forever and recovery began at one frame.
-                if (!terminal && ringPrimed && ringCount < primeSamples) {
+                if (!terminal && ringPrimed && ringCount < lowWaterSamples) {
                     ringPrimed = false
                     diagnostic("PCM ring reserve depleted; re-priming before playback resumes")
                 }
@@ -834,6 +839,8 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
         synchronized(ringLock) {
             val primeSamples = minOf(intRing.size,
                 (targetRate.toLong() * 2L * STARTUP_BUFFER_MS / 1_000L).toInt())
+            val lowWaterSamples = minOf(primeSamples,
+                (targetRate.toLong() * 2L * REPRIME_BUFFER_MS / 1_000L).toInt())
             var fullFrameReady = false
             var waitingSinceNs = 0L
             var lastWaitLogNs = 0L
@@ -890,7 +897,7 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
                     ringRead = (ringRead + 1) % intRing.size
                 }
                 ringCount -= dst.size; pcmSamplesRead += dst.size.toLong(); ringLock.notifyAll(); delivered = true
-                if (!terminal && ringPrimed && ringCount < primeSamples) {
+                if (!terminal && ringPrimed && ringCount < lowWaterSamples) {
                     ringPrimed = false
                     diagnostic("Signed-24 PCM ring reserve depleted; re-priming before playback resumes")
                 }
