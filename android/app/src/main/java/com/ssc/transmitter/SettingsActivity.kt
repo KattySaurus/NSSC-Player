@@ -298,7 +298,7 @@ class SettingsActivity : AppCompatActivity() {
         // Saved link keys make repeat connections possible without another scan.
         app.pairedAddresses().forEach { address ->
             scanResults.add(A2dpSource.DiscoveredDevice(address, "Previously paired"))
-            scanAdapter.add("Previously paired\\n$address")
+            scanAdapter.add("Previously paired\n$address")
         }
         scanAdapter.notifyDataSetChanged()
         scanList.setOnItemClickListener { _, _, pos, _ ->
