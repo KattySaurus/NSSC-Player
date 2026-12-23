@@ -137,22 +137,11 @@
                     android:text="Scan nearby devices"
                     android:textAllCaps="false" />
 
-                <TextView
-                    android:id="@+id/setPairingHintPlaceholder"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:layout_marginBottom="4dp"
-                    android:text="No device selected"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="13sp" />
-
                 <ListView
                     android:id="@+id/setScanList"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:minHeight="70dp"
-                    android:maxHeight="220dp"
                     android:dividerHeight="1dp"
                     android:nestedScrollingEnabled="true"
                     android:contentDescription="Nearby Bluetooth devices. Tap a device to select it." />
