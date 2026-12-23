@@ -177,6 +177,7 @@ class BtstackBackend(private val context: Context, private val hci: UsbHciManage
         streamReady = true
         hci.rawTraceEnabled = false
         onLog("BTstack A2DP media transport ready; MTU=$mtu")
+        onState("SSC stream started; media MTU=$mtu")
         startAudio()
     }
 
