@@ -186,7 +186,6 @@ class SettingsActivity : AppCompatActivity() {
             setPadding(0, 8, 0, 0)
             text = "status: starting"
         }
-        statusView.visibility = android.view.View.GONE
         val diagnosticsPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             visibility = android.view.View.GONE
