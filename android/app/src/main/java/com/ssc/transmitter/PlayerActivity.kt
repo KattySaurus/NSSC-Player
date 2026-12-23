@@ -528,22 +528,24 @@ class PlayerActivity : AppCompatActivity() {
         playTrack(first)
     }
 
-    private fun playTrack(track: Track, positionMs: Long = 0L) {
+    private fun playTrack(track: Track, positionMs: Long = 0L, startPlayback: Boolean = true) {
         try {
             val format = player.inspect(track.uri)
             val mode = a2dp.mode
             player.close()
-            val errorListener = decoderErrorListenerFor(track)
-            activeDecoderErrorListener = errorListener
-            player.onError = errorListener
-            player.replayGainDb = if (replayGainEnabled) track.replayGainDb ?: 0f else 0f
-            player.open(track.uri, mode.sampleRate, positionMs, format)
-            player.looping = false
-            a2dp.pcmSource = player
-            if (app.btstackActive) app.btstack.configureAudio(mode, a2dp.bitrate) { a2dp.pcmSource }
             currentTrack = track
-            paused = false
+            paused = !startPlayback
             pausedPositionMs = positionMs
+            if (startPlayback) {
+                val errorListener = decoderErrorListenerFor(track)
+                activeDecoderErrorListener = errorListener
+                player.onError = errorListener
+                player.replayGainDb = if (replayGainEnabled) track.replayGainDb ?: 0f else 0f
+                player.open(track.uri, mode.sampleRate, positionMs, format)
+                player.looping = false
+                a2dp.pcmSource = player
+                if (app.btstackActive) app.btstack.configureAudio(mode, a2dp.bitrate) { a2dp.pcmSource }
+            }
             persistPlaybackSession(positionMs)
             val size = try {
                 contentResolver.query(track.uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use {
@@ -561,7 +563,7 @@ class PlayerActivity : AppCompatActivity() {
                 }
             }
             PlaybackService.publishTrack(this, track.title, track.artist, track.album,
-                track.durationMs, track.uri.toString(), positionMs)
+                track.durationMs, track.uri.toString(), positionMs, playing = startPlayback)
             loadArtwork(track)
             refreshUi()
             app.logBus.log("Playing ${track.name}: source ${format.sampleRate}Hz/${format.bitsPerSample}-bit -> SSC ${mode.name}")
@@ -654,9 +656,10 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun nextTrack() {
+        val wasPlaying = player.isPlaying
         val next = playbackQueue.next()
-        if (next != null) playTrack(next)
-        else if (currentTrack != null) {
+        if (next != null) playTrack(next, startPlayback = wasPlaying)
+        else if (wasPlaying && currentTrack != null) {
             player.close()
             paused = false
             persistPlaybackSession(currentTrack?.durationMs ?: 0L)
@@ -666,13 +669,14 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun previousTrack() {
-        if (player.isPlaying && player.positionMs > 3_000L) {
+        val wasPlaying = player.isPlaying
+        if (wasPlaying && player.positionMs > 3_000L) {
             seekTo(0L)
             return
         }
         val previous = playbackQueue.previous()
-        if (previous != null) playTrack(previous)
-        else currentTrack?.let { playTrack(it, 0L) }
+        if (previous != null) playTrack(previous, startPlayback = wasPlaying)
+        else currentTrack?.let { playTrack(it, 0L, startPlayback = wasPlaying) }
     }
 
     private fun seekTo(position: Long) {
