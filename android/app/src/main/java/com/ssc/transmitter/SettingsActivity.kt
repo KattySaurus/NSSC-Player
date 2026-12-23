@@ -440,7 +440,7 @@ class SettingsActivity : AppCompatActivity() {
                 A2dpSource.DiscoveredDevice(it.address, it.name.takeIf { n -> n.isNotBlank() })
             })
             scanAdapter.clear()
-            if (labels.isEmpty() && app.btstackStatus.contains("scan complete", true)) {
+            if (labels.isEmpty() && !app.bluetoothScanActive && app.btstackStatus.contains("scan complete", true)) {
                 scanAdapter.add("No devices found. Put your earbuds in pairing mode and scan again.")
             } else {
                 labels.forEach { scanAdapter.add(it) }
