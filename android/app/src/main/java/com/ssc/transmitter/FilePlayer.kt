@@ -941,8 +941,10 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
             }
             return true
         }
-        val wide = FloatArray(dst.size)
-        if (!readFrameSamples(wide)) return false
+        // Reuse the frame scratch buffer on the real-time consumer thread;
+        // allocating 1728 floats for every SSC frame creates avoidable GC pressure.
+        val wide = intConversionScratch
+        if (wide.size != dst.size || !readFrameSamples(wide)) return false
         for (i in dst.indices) {
             dst[i] = SscProtocol.normalizedFloatToSigned16(wide[i])
         }
