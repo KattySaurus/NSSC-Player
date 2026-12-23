@@ -774,6 +774,13 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
                 pcmSamplesRead += dst.size.toLong()
                 ringLock.notifyAll()
                 delivered = true
+                // Once the reserve has been consumed, require the full startup
+                // prebuffer again before feeding another SSC frame. Without this,
+                // ringPrimed stayed true forever and recovery began at one frame.
+                if (!terminal && ringPrimed && ringCount < primeSamples) {
+                    ringPrimed = false
+                    diagnostic("PCM ring reserve depleted; re-priming before playback resumes")
+                }
             }
         }
         if (decoderStallMessage != null) {
@@ -883,6 +890,10 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
                     ringRead = (ringRead + 1) % intRing.size
                 }
                 ringCount -= dst.size; pcmSamplesRead += dst.size.toLong(); ringLock.notifyAll(); delivered = true
+                if (!terminal && ringPrimed && ringCount < primeSamples) {
+                    ringPrimed = false
+                    diagnostic("Signed-24 PCM ring reserve depleted; re-priming before playback resumes")
+                }
             }
         }
         if (decoderStallMessage != null) {
