@@ -104,9 +104,25 @@ class SscApp : Application() {
             },
             { state ->
                 btstackStatus = state
-                if (state.contains("scan complete", ignoreCase = true)) {
-                    bluetoothScanActive = false
-                    bluetoothFlowStatus = "Found ${btstackFound.size} device(s) · names may still be resolving"
+                val normalized = state.lowercase()
+                bluetoothFlowStatus = when {
+                    normalized.contains("stream started") ||
+                        normalized.contains("media transport ready") ->
+                        "Connected · SSC stream ready"
+                    normalized.contains("disconnected") || normalized.contains("stream stopped") ->
+                        "Disconnected · scan and reconnect when ready"
+                    normalized.contains("failed") || normalized.contains("error") ->
+                        "Connection needs attention · $state"
+                    normalized.contains("connected") || normalized.contains("avdtp") ||
+                        normalized.contains("signalling") ->
+                        "Bluetooth link established · negotiating A2DP and SSC"
+                    normalized.contains("connecting") ->
+                        "Connecting · establishing Bluetooth link"
+                    normalized.contains("scan complete") -> {
+                        bluetoothScanActive = false
+                        "Found ${btstackFound.size} device(s) · names may still be resolving"
+                    }
+                    else -> bluetoothFlowStatus
                 }
                 logBus.status("BTstack: $state")
                 logBus.log("BTstack state: $state")
