@@ -119,7 +119,7 @@ class PlayerActivity : AppCompatActivity() {
                     player.close()
                     paused = true
                     persistPlaybackSession(pausedPositionMs)
-                    PlaybackService.publishState(this@PlayerActivity, false, pausedPositionMs)
+                    PlaybackService.publishState(this@PlayerActivity, false, pausedPositionMs, releaseWakeLock = true, reason = "sleep timer")
                     Toast.makeText(this@PlayerActivity, "Sleep timer paused playback", Toast.LENGTH_SHORT).show()
                     refreshUi()
                 }
@@ -146,7 +146,7 @@ class PlayerActivity : AppCompatActivity() {
             val next = playbackQueue.next()
             if (next != null) handler.post { playTrack(next) }
             else {
-                PlaybackService.publishState(this, false, 0L)
+                PlaybackService.publishState(this, false, 0L, releaseWakeLock = true, reason = "decoder failure")
                 refreshUi()
             }
         }
@@ -161,7 +161,7 @@ class PlayerActivity : AppCompatActivity() {
                 ui.value = ui.value.copy(isPlaying = false,
                     positionMs = currentTrack?.durationMs ?: 0L)
                 persistPlaybackSession(currentTrack?.durationMs ?: 0L)
-                PlaybackService.publishState(this, false, currentTrack?.durationMs ?: 0L)
+                PlaybackService.publishState(this, false, currentTrack?.durationMs ?: 0L, releaseWakeLock = true, reason = "track finished")
             }
         }
     }
@@ -619,7 +619,7 @@ class PlayerActivity : AppCompatActivity() {
             player.close()
             paused = true
             persistPlaybackSession(pausedPositionMs)
-            PlaybackService.publishState(this, false, pausedPositionMs)
+            PlaybackService.publishState(this, false, pausedPositionMs, releaseWakeLock = true, reason = "user pause")
             refreshUi()
         } else {
             val track = currentTrack
