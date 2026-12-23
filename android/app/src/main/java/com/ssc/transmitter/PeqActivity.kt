@@ -231,7 +231,7 @@ class PeqActivity : AppCompatActivity() {
             minHeight = dp(44)
             setPadding(dp(14), 0, dp(14), 0)
             background = rounded(if (primary) accent else raised, 14)
-            setTextColor(if (primary) 0xFF17200D.toInt() else text)
+            setTextColor(if (primary) 0xFF17200D.toInt() else 0xFFF2F3F5.toInt())
             setOnClickListener { action() }
         }
 
