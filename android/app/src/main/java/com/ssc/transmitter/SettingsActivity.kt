@@ -80,9 +80,9 @@ class SettingsActivity : AppCompatActivity() {
     private fun updateConnectState(status: String) {
         if (!connectPending) return
         val s = status.lowercase()
-        val terminal = s.contains("streaming") || s.contains("connection failed") ||
-            s.contains("security setup failed") || s.contains("setup failed") ||
-            s.contains("disconnected") || s.contains("adapter removed")
+        val terminal = s.contains("streaming") || s.contains("stream started") ||
+            s.contains("failed") || s.contains("error") || s.contains("disconnected") ||
+            s.contains("adapter removed")
         if (terminal) {
             connectPending = false
             connectButton.isEnabled = true
