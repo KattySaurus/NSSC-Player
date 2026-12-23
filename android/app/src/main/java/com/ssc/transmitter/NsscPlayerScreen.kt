@@ -264,6 +264,10 @@ private fun NowPlayingScreen(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Spacer(Modifier.height(4.dp))
+        if (state.sourceSpecs.isNotBlank()) {
+            Text(state.sourceSpecs, color = NsscMuted, fontSize = 11.sp,
+                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp))
+        }
         Surface(
             modifier = Modifier.fillMaxWidth(0.68f).aspectRatio(1f).heightIn(max = 210.dp),
             shape = RoundedCornerShape(24.dp),
@@ -303,6 +307,10 @@ private fun NowPlayingScreen(
             }
             if (state.shuffleScope != ShuffleScope.OFF) {
                 Icon(Icons.Rounded.Shuffle, "Shuffle active", tint = NsscAccent)
+            }
+            IconButton(onClick = { queueDialogOpen = true }) {
+                Icon(Icons.Rounded.QueueMusic, "Open playback queue",
+                    tint = if (state.queuedTracks.isNotEmpty()) NsscAccent else NsscMuted)
             }
         }
         Spacer(Modifier.height(7.dp))
@@ -384,18 +392,7 @@ private fun NowPlayingScreen(
                 modifier = Modifier.weight(1f))
             Switch(checked = state.replayGainEnabled, onCheckedChange = onReplayGainChange)
         }
-        if (state.sourceSpecs.isNotBlank()) {
-            Text(state.sourceSpecs, color = NsscMuted, fontSize = 11.sp)
-        }
-        if (state.queuedTracks.isNotEmpty()) {
-            Spacer(Modifier.height(9.dp))
-            OutlinedButton(onClick = { queueDialogOpen = true },
-                modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
-                Icon(Icons.Rounded.QueueMusic, null)
-                Spacer(Modifier.width(8.dp))
-                Text("Queue · ${state.queuedTracks.size}")
-            }
-        }
+        
         if (queueDialogOpen) {
             AlertDialog(
                 onDismissRequest = { queueDialogOpen = false },
