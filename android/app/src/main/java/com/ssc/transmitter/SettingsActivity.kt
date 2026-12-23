@@ -106,6 +106,7 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun finishScanUi(message: String? = null) {
         scanInProgress = false
+        app.bluetoothScanActive = false
         statusHandler.removeCallbacks(scanTimeout)
         if (::scanButton.isInitialized) { scanButton.text = "Scan nearby devices"; scanButton.isEnabled = true }
         if (message != null && ::pairingHint.isInitialized) pairingHint.text = message
@@ -446,7 +447,9 @@ class SettingsActivity : AppCompatActivity() {
             }
             scanAdapter.notifyDataSetChanged()
         }
-        if (app.btstackStatus.contains("scan complete", ignoreCase = true)) {
+        // Do not trust the previous scan's status string; wait for this inquiry's active flag to clear.
+        if (scanInProgress && !app.bluetoothScanActive &&
+            app.btstackStatus.contains("scan complete", ignoreCase = true)) {
             finishScanUi(if (found.isEmpty())
                 "No headphones found. Put them in pairing mode and try again."
             else "Found ${found.size} device(s). Tap your headphones, then Pair & connect.")
@@ -474,7 +477,11 @@ class SettingsActivity : AppCompatActivity() {
         statusHandler.removeCallbacks(scanTimeout)
         statusHandler.postDelayed(scanTimeout, 30_000)
         if (app.btstackActive) {
-            if (!app.btstack.startInquiry(4)) finishScanUi("Bluetooth host is not ready. Wait a moment and retry.")
+            app.bluetoothScanActive = true
+            if (!app.btstack.startInquiry(4)) {
+                app.bluetoothScanActive = false
+                finishScanUi("Bluetooth host is not ready. Wait a moment and retry.")
+            }
             return
         }
         a2dp.inquiry(4) { found ->
