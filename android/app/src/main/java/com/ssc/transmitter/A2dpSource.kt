@@ -75,6 +75,7 @@ class A2dpSource(
     @Volatile var bitrate: Int = MODE_UHQ96.defaultBitrate
     @Volatile var pcmSource: PcmSource? = null
     @Volatile var autoReconnect = true
+    @Volatile private var intentionalDisconnect = false
 
     /** Best-effort adaptive bitrate: when PCM underruns appear the encoder
      *  steps down to the next lower rate in the current mode's range, and
@@ -286,6 +287,7 @@ class A2dpSource(
     fun connect(addrHex: String): Boolean {
         val addr = parseAddr(addrHex) ?: run { onLog("connect: bad address $addrHex"); return false }
         targetAddr = addr
+        intentionalDisconnect = false
         hci.rawTraceEnabled = true
         onLog("RAW TRACE START: capturing HCI events and ACL traffic through AVDTP setup")
         encryptionEnabled = 0
@@ -294,9 +296,14 @@ class A2dpSource(
         state = State.CONNECTING
         onStatus("connecting to $addrHex ...")
         btExecutor.execute {
-            // SSP on, Secure Connections off (legacy Just Works; widest earbud compatibility)
-            hci.sendCommand(0x03, 0x0056, byteArrayOf(0x01)) // Write_Simple_Pairing_Mode
-            // Create_Connection: BD_ADDR + packet types + page scan rep + reserved + clock offset + role switch
+            // SSP on, Secure Connections off (legacy Just Works; widest earbud compatibility).
+            // Do not report a successful request if the USB/HCI command queue rejected it.
+            if (!hci.sendCommand(0x03, 0x0056, byteArrayOf(0x01))) {
+                state = State.ERROR
+                onStatus("connection failed: could not enable Bluetooth Secure Simple Pairing")
+                return@execute
+            }
+            // Create_Connection: BD_ADDR + packet types + page scan rep + reserved + clock offset + role switch.
             val params = ByteArray(13)
             System.arraycopy(addr, 0, params, 0, 6)
             params[6] = 0x18 // packet types LE: 0xCC18 (DM1/DH1/2-DH3/3-DH5/2-DH5/3-DH3 subset)
@@ -306,18 +313,26 @@ class A2dpSource(
             params[10] = 0x00 // clock offset (unknown)
             params[11] = 0x00
             params[12] = 0x00 // allow role switch: no (we stay master)
-            hci.sendCommand(0x01, 0x0005, params) // Create_Connection 0x0405
+            if (!hci.sendCommand(0x01, 0x0005, params)) { // Create_Connection 0x0405
+                state = State.ERROR
+                onStatus("connection failed: Create_Connection could not be sent to the USB adapter")
+            }
         }
         return true
     }
 
     fun disconnect() {
         btExecutor.execute {
+            intentionalDisconnect = true
             val h = aclHandle
             if (h >= 0) {
                 stopStreaming()
                 teardownAvdtp()
                 hci.sendCommand(0x01, 0x0006, byteArrayOf(h.toByte(), (h shr 8).toByte(), 0x13)) // Disconnect, reason=remote user ended
+            } else if (state == State.CONNECTING) {
+                // Cancel an in-flight page procedure too; otherwise a late
+                // Connection Complete can leave the controller linked after UI disconnect.
+                targetAddr?.let { hci.sendCommand(0x01, 0x0008, it) } // Create_Connection_Cancel
             }
             state = State.IDLE
             connectedAddress = null
@@ -337,6 +352,10 @@ class A2dpSource(
                     inquiryNameInFlight = false
                     onLog("Remote name request rejected for current device: status=0x%02X".format(status))
                     requestNextInquiryName()
+                } else if (status != 0 && opcode == 0x0405) {
+                    state = State.ERROR
+                    onLog("Create_Connection rejected by controller: status=0x%02X".format(status))
+                    onStatus("connection failed: controller rejected Create_Connection (status=0x%02X)".format(status))
                 } else if (status != 0 && opcode == Hci.OP_INQUIRY) {
                     val cb = inquiryCallback
                     inquiryCallback = null
@@ -446,7 +465,8 @@ class A2dpSource(
                     onLog("Connection complete: status=0x%02X handle=0x%04X %s".format(status, handle, addrHex))
                     val isTarget = targetAddr != null &&
                         addrHex.equals(Hci.bdAddrString(targetAddr!!), true)
-                    if (status == 0 && isTarget) {
+                    if (status == 0 && isTarget && state == State.CONNECTING &&
+                        !intentionalDisconnect) {
                         aclHandle = handle
                         l2cap.setHandle(handle)
                         connectedAddress = addrHex
@@ -454,6 +474,13 @@ class A2dpSource(
                         encryptionEnabled = p[10].toInt() and 0xFF
                         encryptionStatus = if (encryptionEnabled == 0) -1 else 0
                         btExecutor.execute { authenticateAndSetup(handle) }
+                    } else if (status == 0 && isTarget) {
+                        // A connection can complete just as the user cancels, or
+                        // after the controller has already rejected the attempt.
+                        // Tear down that late ACL instead of silently reconnecting.
+                        onLog("Ignoring late connection completion for $addrHex; state=$state manual=$intentionalDisconnect")
+                        hci.sendCommand(0x01, 0x0006,
+                            byteArrayOf(handle.toByte(), (handle shr 8).toByte(), 0x13))
                     } else if (status != 0 && isTarget) {
                         state = State.ERROR
                         onStatus("connection failed status=0x%02X".format(status))
@@ -478,7 +505,7 @@ class A2dpSource(
                         connectedAddress = null
                         aclHandle = -1
                         onStatus("disconnected (reason=0x%02X)".format(reason))
-                        if (autoReconnect && status == 0 && targetAddr != null) {
+                        if (autoReconnect && !intentionalDisconnect && status == 0 && targetAddr != null) {
                             onStatus("reconnecting in 3 s ...")
                             btExecutor.execute {
                                 Thread.sleep(3000)
@@ -799,7 +826,11 @@ class A2dpSource(
         if (!streaming.compareAndSet(false, true)) return
         underruns = 0
         framesSent = 0
-        streamThread = Thread({ streamLoop() }, "ssc-stream").apply { isDaemon = true; start() }
+        streamThread = Thread({
+            try { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO) }
+            catch (e: Exception) { onLog("SSC stream audio priority unavailable: ${e.message}") }
+            streamLoop()
+        }, "ssc-stream").apply { isDaemon = true; start() }
     }
 
     private fun stopStreaming() {

@@ -48,6 +48,8 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var scanButton: Button
     private lateinit var connectButton: Button
     private lateinit var pairingHint: TextView
+    private lateinit var manualAddressButton: Button
+    private var connectPending = false
     private var scanInProgress = false
     private val scanTimeout = Runnable { finishScanUi("Scan timed out. Select any devices found or try again.") }
 
@@ -57,29 +59,65 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var deviceAdapter: ArrayAdapter<String>
     private lateinit var scanAdapter: ArrayAdapter<String>
     private val prefs by lazy { getSharedPreferences("ssc_transmitter", MODE_PRIVATE) }
-    // Public release supports the two 24-bit SSC modes only.
-    private val codecModes = listOf(A2dpSource.MODE_UHQ96, A2dpSource.MODE_HIFI48)
+    // All four negotiated SSC modes are supported. The 24-bit modes retain
+    // their wide-PCM paths; Standard modes down-convert high-resolution sources
+    // to signed PCM16 in FilePlayer before the standard SSC encoder.
+    private val codecModes = listOf(
+        A2dpSource.MODE_UHQ96,
+        A2dpSource.MODE_HIFI48,
+        A2dpSource.MODE_48,
+        A2dpSource.MODE_44
+    )
 
     private val statusListener: (String) -> Unit = { s ->
-        runOnUiThread { statusView.text = s; renderPairingHint(s) }
+        runOnUiThread {
+            statusView.text = s
+            renderPairingHint(s)
+            updateConnectState(s)
+        }
+    }
+
+    private fun updateConnectState(status: String) {
+        if (!connectPending) return
+        val s = status.lowercase()
+        val terminal = s.contains("streaming") || s.contains("stream started") ||
+            s.contains("failed") || s.contains("error") || s.contains("disconnected") ||
+            s.contains("adapter removed")
+        if (terminal) {
+            connectPending = false
+            connectButton.isEnabled = true
+            connectButton.text = "Pair & connect"
+        }
     }
 
     private fun renderPairingHint(status: String = app.logBus.lastStatus) {
         val value = status.lowercase()
         pairingHint.text = when {
-            value.contains("streaming") -> "Connected and streaming SSC audio. You can return to the player."
-            value.contains("pairing") -> "Pairing with your headphones… NSSC handles pairing automatically. Accept any confirmation shown by the earbuds."
-            value.contains("paired") && (value.contains("secur") || value.contains("authenticat")) -> "Paired. Securing the Bluetooth link before opening the audio connection…"
-            value.contains("paired") -> "Headphones paired. NSSC saved the pairing key for future connections."
-            value.contains("connected to") || value.contains("connecting") -> "Connected to the earbuds. Completing pairing and Bluetooth security… Keep them nearby."
-            value.contains("failed") || value.contains("error") -> "Connection needs attention: $status. Check pairing mode and try again."
-            value.contains("disconnect") -> "Not connected. Select your headphones and tap Pair & connect."
-            else -> "Select your headphones below, then tap Pair & connect. First-time pairing is automatic; later connections reuse the saved key."
+            value.contains("streaming") || value.contains("stream started") ->
+                "Connected and streaming SSC audio. You can return to the player."
+            value.contains("a2dp stream open") ->
+                "Bluetooth link established. Finishing SSC stream setup…"
+            value.contains("pairing") ->
+                "Pairing with your headphones… Keep them nearby and accept any confirmation shown by the earbuds."
+            value.contains("paired") && (value.contains("secur") || value.contains("authenticat")) ->
+                "Paired. Securing the Bluetooth link before opening the audio connection…"
+            value.contains("paired") || value.contains("pairing complete") ->
+                "Bluetooth pairing complete. NSSC is setting up the audio connection…"
+            value.contains("connected to") || value.contains("acl connected") ||
+                value.contains("signalling connected") || value.contains("connecting") ->
+                "Bluetooth link established. Completing audio setup… Keep the earbuds nearby."
+            value.contains("failed") || value.contains("error") ->
+                "Connection needs attention: $status. Check pairing mode and try again."
+            value.contains("disconnect") ->
+                "Not connected. Select your headphones or a saved pairing, then tap Pair & connect."
+            else ->
+                "Select your headphones below, then tap Pair & connect. Saved pairings can reconnect without scanning."
         }
     }
 
     private fun finishScanUi(message: String? = null) {
         scanInProgress = false
+        app.bluetoothScanActive = false
         statusHandler.removeCallbacks(scanTimeout)
         if (::scanButton.isInitialized) { scanButton.text = "Scan nearby devices"; scanButton.isEnabled = true }
         if (message != null && ::pairingHint.isInitialized) pairingHint.text = message
@@ -160,7 +198,6 @@ class SettingsActivity : AppCompatActivity() {
             setPadding(0, 8, 0, 0)
             text = "status: starting"
         }
-        statusView.visibility = android.view.View.GONE
         val diagnosticsPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             visibility = android.view.View.GONE
@@ -228,6 +265,16 @@ class SettingsActivity : AppCompatActivity() {
         }
         (scanList.parent as android.view.ViewGroup).addView(pairingHint, (scanList.parent as android.view.ViewGroup).indexOfChild(scanList))
         addrInput = findViewById(R.id.setAddrInput)
+        manualAddressButton = findViewById(R.id.setBtnManualAddress)
+        addrInput.visibility = android.view.View.GONE
+        manualAddressButton.setOnClickListener {
+            val show = addrInput.visibility != android.view.View.VISIBLE
+            addrInput.visibility = if (show) android.view.View.VISIBLE else android.view.View.GONE
+            manualAddressButton.text = if (show) "Hide manual address" else "Enter address manually"
+            if (show) addrInput.requestFocus()
+        }
+        scanList.contentDescription = "Nearby Bluetooth headphones. Tap one to select it."
+        deviceList.contentDescription = "USB Bluetooth adapters. Tap an adapter to open it."
         modeCards = findViewById(R.id.setModeCards)
         bitrateSpinner = findViewById(R.id.setBitrateSpinner)
         abrCheck = findViewById(R.id.setAbrCheck)
@@ -258,19 +305,29 @@ class SettingsActivity : AppCompatActivity() {
 
         scanAdapter = ArrayAdapter(this, android.R.layout.simple_list_item_1)
         scanList.adapter = scanAdapter
+        scanList.choiceMode = ListView.CHOICE_MODE_SINGLE
+        // Saved link keys make repeat connections possible without another scan.
+        app.pairedAddresses().forEach { address ->
+            scanResults.add(A2dpSource.DiscoveredDevice(address, "Previously paired"))
+            scanAdapter.add("Previously paired\n$address")
+        }
+        scanAdapter.notifyDataSetChanged()
         scanList.setOnItemClickListener { _, _, pos, _ ->
             if (pos < scanResults.size) {
+                scanList.setItemChecked(pos, true)
                 selectedAddr = scanResults[pos].address
                 addrInput.setText(selectedAddr)
-                pairingHint.text = "Selected " + (scanResults[pos].name?.takeIf { it.isNotBlank() } ?: "headphones") + " (" + selectedAddr + "). Tap Pair & connect."
+                val label = scanResults[pos].name?.takeIf { it.isNotBlank() } ?: "headphones"
+                pairingHint.text = "Selected $label. Tap Pair & connect."
             }
         }
 
-        // Restore only a supported 24-bit mode. Older Standard SSC selections
-        // are migrated to UHQ rather than being mapped to the wrong mode by index.
+        // Restore by the negotiated config byte, not a stale list index.
+        // Unknown/legacy values default to UHQ; all four supported modes remain
+        // selectable and previously saved Standard SSC modes are restored.
         val savedConfig = prefs.getInt("sscModeConfig", -1)
         val savedMode = codecModes.indexOfFirst { it.configByte == savedConfig }
-            .takeIf { it >= 0 } ?: 0
+            .takeIf { it >= 0 } ?: codecModes.indexOf(A2dpSource.MODE_UHQ96)
         applyCodecSelection(savedMode, persist = false)
 
         // Dynamic (adaptive) bitrate toggle
@@ -390,19 +447,33 @@ class SettingsActivity : AppCompatActivity() {
     // ------------------------------------------------------------------ discovery
 
     private fun refreshBtstackScanResults() {
-        if (!app.btstackActive || app.btstackFound.isEmpty()) return
+        if (!app.btstackActive) return
         val found = app.btstackFound.toList()
         val labels = found.map { d ->
             val name = d.name.ifBlank { "Name not yet available" }
-            "$name\\n${d.address}  RSSI ${d.rssi} dBm"
+            "$name\n${d.address}  RSSI ${d.rssi} dBm"
         }
         val current = (0 until scanAdapter.count).map { scanAdapter.getItem(it) }
-        if (labels == current) return
-        scanResults.clear()
-        scanResults.addAll(found.map { A2dpSource.DiscoveredDevice(it.address, it.name.takeIf { n -> n.isNotBlank() }) })
-        scanAdapter.clear()
-        labels.forEach { scanAdapter.add(it) }
-        scanAdapter.notifyDataSetChanged()
+        if (labels != current) {
+            scanResults.clear()
+            scanResults.addAll(found.map {
+                A2dpSource.DiscoveredDevice(it.address, it.name.takeIf { n -> n.isNotBlank() })
+            })
+            scanAdapter.clear()
+            if (labels.isEmpty() && !app.bluetoothScanActive && app.btstackStatus.contains("scan complete", true)) {
+                scanAdapter.add("No devices found. Put your earbuds in pairing mode and scan again.")
+            } else {
+                labels.forEach { scanAdapter.add(it) }
+            }
+            scanAdapter.notifyDataSetChanged()
+        }
+        // Do not trust the previous scan's status string; wait for this inquiry's active flag to clear.
+        if (scanInProgress && !app.bluetoothScanActive &&
+            app.btstackStatus.contains("scan complete", ignoreCase = true)) {
+            finishScanUi(if (found.isEmpty())
+                "No headphones found. Put them in pairing mode and try again."
+            else "Found ${found.size} device(s). Tap your headphones, then Pair & connect.")
+        }
     }
 
     private fun onScan() {
@@ -426,7 +497,11 @@ class SettingsActivity : AppCompatActivity() {
         statusHandler.removeCallbacks(scanTimeout)
         statusHandler.postDelayed(scanTimeout, 30_000)
         if (app.btstackActive) {
-            if (!app.btstack.startInquiry(4)) finishScanUi("Bluetooth host is not ready. Wait a moment and retry.")
+            app.bluetoothScanActive = true
+            if (!app.btstack.startInquiry(4)) {
+                app.bluetoothScanActive = false
+                finishScanUi("Bluetooth host is not ready. Wait a moment and retry.")
+            }
             return
         }
         a2dp.inquiry(4) { found ->
@@ -438,7 +513,7 @@ class SettingsActivity : AppCompatActivity() {
                 if (found.isEmpty()) scanAdapter.add("No devices found. Try again with headphones in pairing mode.")
                 else found.forEach { device ->
                     val label = device.name?.takeIf { it.isNotBlank() } ?: "Name unavailable"
-                    scanAdapter.add("$label\\n${device.address}")
+                    scanAdapter.add("$label\n${device.address}")
                 }
                 scanAdapter.notifyDataSetChanged()
                 app.logBus.log("Scan done: ${found.size} device(s). Select one, then Pair & connect.")
@@ -447,7 +522,9 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun onConnect() {
-        val addr = addrInput.text.toString().trim().ifEmpty { selectedAddr }
+        if (connectPending) return
+        val manualAddress = addrInput.text.toString().trim()
+        val addr = manualAddress.ifEmpty { selectedAddr }
         if (addr == null) {
             Toast.makeText(this, "Enter or scan a BD_ADDR first", Toast.LENGTH_SHORT).show()
             return
@@ -456,23 +533,37 @@ class SettingsActivity : AppCompatActivity() {
             Toast.makeText(this, "Open an adapter first", Toast.LENGTH_SHORT).show()
             return
         }
+        if (!addr.matches(Regex("(?i)^[0-9a-f]{2}(:[0-9a-f]{2}){5}$"))) {
+            addrInput.error = "Use AA:BB:CC:DD:EE:FF"
+            addrInput.visibility = android.view.View.VISIBLE
+            manualAddressButton.text = "Hide manual address"
+            return
+        }
+        addrInput.error = null
         prefs.edit().putString("lastAddr", addr).apply()
         app.logBus.log("Connect requested: $addr (mode=${a2dp.mode.name} " +
             "${a2dp.bitrate} bps cfg=0x%02X)".format(a2dp.mode.configByte))
+        connectPending = true
         connectButton.isEnabled = false
         connectButton.text = "Connecting…"
         pairingHint.text = "Connecting to $addr. Keep the earbuds awake and nearby."
-        if (app.btstackActive) {
+        val accepted = if (app.btstackActive) {
             app.btstack.configureAudio(a2dp.mode, a2dp.bitrate) { a2dp.pcmSource }
-            if (!app.btstack.connect(addr)) {
-                app.logBus.log("BTstack connection request was rejected; wait for its ready status and retry")
-                Toast.makeText(this, "BTstack is not ready yet; wait a moment and retry", Toast.LENGTH_LONG).show()
-            }
+            app.btstack.connect(addr)
         } else a2dp.connect(addr)
-        statusHandler.postDelayed({ if (!isFinishing) { connectButton.isEnabled = true; connectButton.text = "Pair & connect" } }, 1500)
+        if (!accepted) {
+            connectPending = false
+            connectButton.isEnabled = true
+            connectButton.text = "Pair & connect"
+            pairingHint.text = "Connection request rejected. Check the adapter status and retry."
+            Toast.makeText(this, "Bluetooth host rejected the connection request", Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun onDisconnect() {
+        connectPending = false
+        connectButton.isEnabled = true
+        connectButton.text = "Pair & connect"
         if (app.btstackActive) app.btstack.disconnect() else a2dp.disconnect()
     }
 

@@ -32,6 +32,9 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
         // Prime with enough PCM to absorb background scheduling and storage stalls.
         // Reads now block until data or a terminal state; a 200 ms deadline caused false underruns.
         private const val STARTUP_BUFFER_MS = 750L
+        // Re-prime only after the ring falls below this low-water mark; using
+        // the startup threshold itself would cause a needless wait every frame.
+        private const val REPRIME_BUFFER_MS = 200L
         private const val WAIT_LOG_INTERVAL_MS = 5_000L
         private const val MAX_PCM_STALL_MS = 15_000L
     }
@@ -73,6 +76,7 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
     @Volatile private var eof = false
     @Volatile private var naturalEof = false
     private var finishNotified = false
+    @Volatile private var decoderStallNotified = false
 
     // Normalized float stereo ring preserves decoder precision for 24-bit SSC modes.
     // Back-pressure the decoder when full; never discard old samples.
@@ -81,6 +85,8 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
     @Volatile private var directInt32 = false
     @Volatile private var flac24Bit = false
     private val intConversionScratch = FloatArray(FRAME_INT16S)
+    // Reused when a 24-bit FLAC is played through the standard 16-bit SSC mode.
+    private val int16ConversionScratch = IntArray(FRAME_INT16S)
     private var ringWrite = 0
     private var ringRead = 0
     private var ringCount = 0
@@ -704,6 +710,8 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
             // normal Android scheduling jitter into repeated RTP-clock resets.
             val primeSamples = minOf(ring.size,
                 (targetRate.toLong() * 2L * STARTUP_BUFFER_MS / 1_000L).toInt())
+            val lowWaterSamples = minOf(primeSamples,
+                (targetRate.toLong() * 2L * REPRIME_BUFFER_MS / 1_000L).toInt())
             var fullFrameReady = false
             var waitingSinceNs = 0L
             var lastWaitLogNs = 0L
@@ -773,6 +781,13 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
                 pcmSamplesRead += dst.size.toLong()
                 ringLock.notifyAll()
                 delivered = true
+                // Once the reserve has been consumed, require the full startup
+                // prebuffer again before feeding another SSC frame. Without this,
+                // ringPrimed stayed true forever and recovery began at one frame.
+                if (running && !eof && ringPrimed && ringCount < lowWaterSamples) {
+                    ringPrimed = false
+                    diagnostic("PCM ring reserve depleted; re-priming before playback resumes")
+                }
             }
         }
         if (decoderStallMessage != null) {
@@ -826,6 +841,8 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
         synchronized(ringLock) {
             val primeSamples = minOf(intRing.size,
                 (targetRate.toLong() * 2L * STARTUP_BUFFER_MS / 1_000L).toInt())
+            val lowWaterSamples = minOf(primeSamples,
+                (targetRate.toLong() * 2L * REPRIME_BUFFER_MS / 1_000L).toInt())
             var fullFrameReady = false
             var waitingSinceNs = 0L
             var lastWaitLogNs = 0L
@@ -882,6 +899,10 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
                     ringRead = (ringRead + 1) % intRing.size
                 }
                 ringCount -= dst.size; pcmSamplesRead += dst.size.toLong(); ringLock.notifyAll(); delivered = true
+                if (running && !eof && ringPrimed && ringCount < lowWaterSamples) {
+                    ringPrimed = false
+                    diagnostic("Signed-24 PCM ring reserve depleted; re-priming before playback resumes")
+                }
             }
         }
         if (decoderStallMessage != null) {
@@ -908,12 +929,24 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
         return delivered
     }
 
-    /** Narrow PCM16 path for plain SSC. */
+    /** Narrow PCM16 path for plain SSC, including native signed-24 FLAC rings. */
     override fun readFrame(dst: ShortArray): Boolean {
-        val wide = FloatArray(dst.size)
-        if (!readFrameSamples(wide)) return false
+        if (directInt32) {
+            // A same-rate 24-bit FLAC uses only intRing to preserve exact samples.
+            // Plain 16-bit SSC still needs a valid reader: process at 24-bit
+            // precision (including ReplayGain/PEQ/master gain), then down-convert.
+            if (!readFrameInt32(int16ConversionScratch)) return false
+            for (i in dst.indices) {
+                dst[i] = SscProtocol.signed24ToSigned16(int16ConversionScratch[i])
+            }
+            return true
+        }
+        // Reuse the frame scratch buffer on the real-time consumer thread;
+        // allocating 1728 floats for every SSC frame creates avoidable GC pressure.
+        val wide = intConversionScratch
+        if (wide.size != dst.size || !readFrameSamples(wide)) return false
         for (i in dst.indices) {
-            dst[i] = (wide[i] * 32768.0f).toInt().coerceIn(-32768, 32767).toShort()
+            dst[i] = SscProtocol.normalizedFloatToSigned16(wide[i])
         }
         return true
     }

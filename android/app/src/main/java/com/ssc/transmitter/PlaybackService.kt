@@ -362,14 +362,24 @@ class PlaybackService : Service() {
     private fun acquirePlaybackWakeLock() {
         try {
             val lock = wakeLock ?: return
-            if (!lock.isHeld) lock.acquire()
+            if (!lock.isHeld) {
+                lock.acquire()
+                (application as SscApp).logBus.log(
+                    "Playback partial wake lock acquired; held=${lock.isHeld}")
+            }
         } catch (e: Exception) {
             (application as SscApp).logBus.log("Playback wake lock failed: ${e.message}")
         }
     }
 
     private fun releasePlaybackWakeLock() {
-        try { wakeLock?.let { if (it.isHeld) it.release() } } catch (_: Exception) {}
+        try {
+            val lock = wakeLock ?: return
+            if (lock.isHeld) {
+                lock.release()
+                (application as SscApp).logBus.log("Playback partial wake lock released")
+            }
+        } catch (_: Exception) {}
     }
 
     private fun createNotificationChannel() {

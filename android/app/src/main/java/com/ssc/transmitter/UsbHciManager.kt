@@ -309,12 +309,17 @@ class UsbHciManager(
         onLog("Transport closed (interfaces released)")
     }
 
-    /** Give USB I/O workers a modest scheduling advantage during screen-off playback. */
+    /**
+     * USB HCI event/ACL I/O is part of the real-time audio path: delayed
+     * Number-Of-Completed-Packets events stall ACL credits, while delayed ACL
+     * writes starve the earbuds. Run these blocking I/O workers at Android's
+     * audio priority, matching the decoder and SSC encoder threads.
+     */
     private fun setTransportThreadPriority() {
         try {
-            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_MORE_FAVORABLE)
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO)
         } catch (e: Exception) {
-            onLog("USB transport thread priority unavailable: ${e.message}")
+            onLog("USB transport audio priority unavailable: ${e.message}")
         }
     }
 

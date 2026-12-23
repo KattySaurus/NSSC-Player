@@ -294,15 +294,24 @@ class BtstackBackend(private val context: Context, private val hci: UsbHciManage
                 while (audioRunning.get() && generation == audioGeneration.get()) {
                     // Bound queued media latency; never build a backlog that can later burst.
                     var queueWaitStarted = 0L
-                    while (audioRunning.get() && generation == audioGeneration.get() && nativeMediaQueueDepth() >= 2) {
+                    var lastQueueStallLog = 0L
+                    while (audioRunning.get() && generation == audioGeneration.get() &&
+                        nativeMediaQueueDepth() >= 2) {
+                        val nowWaiting = System.nanoTime()
                         if (queueWaitStarted == 0L) {
-                            queueWaitStarted = System.nanoTime()
+                            queueWaitStarted = nowWaiting
                             onLog("BTstack media backpressure: waiting for can-send")
                         }
-                        if (System.nanoTime() - queueWaitStarted > 5_000_000_000L) {
-                            onLog("BTstack media transport stalled for >5 s; stopping encoder to avoid stale queued audio")
-                            return@use
+                        val waitedNs = nowWaiting - queueWaitStarted
+                        if (waitedNs >= 5_000_000_000L &&
+                            (lastQueueStallLog == 0L ||
+                                nowWaiting - lastQueueStallLog >= 5_000_000_000L)) {
+                            lastQueueStallLog = nowWaiting
+                            onLog("BTstack media queue has remained blocked for ${waitedNs / 1_000_000L} ms; holding the audio clock until it drains")
                         }
+                        // Do not kill the encoder worker on a temporary transport
+                        // stall. Keep the RTP clock frozen and recheck promptly;
+                        // a 10 ms poll could consume most of a 48 kHz SSC frame.
                         try { Thread.sleep(1) } catch (_: InterruptedException) { break }
                     }
                     if (!audioRunning.get() || generation != audioGeneration.get()) break
