@@ -44,6 +44,8 @@ class PlaybackService : Service() {
         const val EXTRA_PLAYING = "playing"
         const val EXTRA_VOLUME = "volume"
         const val EXTRA_DELAY_MS = "delay_ms"
+        const val EXTRA_WAKE_LOCK_REASON = "wake_lock_reason"
+        const val EXTRA_RELEASE_WAKE_LOCK = "release_wake_lock"
         const val EXTRA_COMMAND = "command"
         private const val CHANNEL_ID = "nssc_playback"
         private const val NOTIFICATION_ID = 4102
@@ -65,11 +67,14 @@ class PlaybackService : Service() {
             androidx.core.content.ContextCompat.startForegroundService(context, intent)
         }
 
-        fun publishState(context: Context, playing: Boolean, positionMs: Long) {
+        fun publishState(context: Context, playing: Boolean, positionMs: Long,
+                         releaseWakeLock: Boolean = false, reason: String = "state update") {
             context.startService(Intent(context, PlaybackService::class.java).apply {
                 action = ACTION_UPDATE_STATE
                 putExtra(EXTRA_PLAYING, playing)
                 putExtra(EXTRA_POSITION, positionMs)
+                putExtra(EXTRA_RELEASE_WAKE_LOCK, releaseWakeLock)
+                putExtra(EXTRA_WAKE_LOCK_REASON, reason)
             })
         }
 
@@ -199,7 +204,11 @@ class PlaybackService : Service() {
                     ensureForeground()
                     acquirePlaybackWakeLock()
                 } else {
-                    releasePlaybackWakeLock()
+                    val release = intent.getBooleanExtra(EXTRA_RELEASE_WAKE_LOCK, false)
+                    val reason = intent.getStringExtra(EXTRA_WAKE_LOCK_REASON) ?: "unspecified"
+                    if (release) releasePlaybackWakeLock(reason)
+                    else (application as SscApp).logBus.log(
+                        "Playback state marked inactive without releasing wake lock; reason=$reason")
                     // Keep the media notification/session available while paused.
                     ensureForeground()
                 }
@@ -372,12 +381,12 @@ class PlaybackService : Service() {
         }
     }
 
-    private fun releasePlaybackWakeLock() {
+    private fun releasePlaybackWakeLock(reason: String = "service teardown") {
         try {
             val lock = wakeLock ?: return
             if (lock.isHeld) {
                 lock.release()
-                (application as SscApp).logBus.log("Playback partial wake lock released")
+                (application as SscApp).logBus.log("Playback partial wake lock released; reason=$reason")
             }
         } catch (_: Exception) {}
     }
@@ -401,7 +410,7 @@ class PlaybackService : Service() {
 
     override fun onDestroy() {
         timerHandler.removeCallbacks(sleepTimerTask)
-        releasePlaybackWakeLock()
+        releasePlaybackWakeLock("service destroyed")
         if (::session.isInitialized) {
             session.isActive = false
             session.release()
