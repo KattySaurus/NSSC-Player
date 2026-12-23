@@ -294,9 +294,14 @@ class A2dpSource(
         state = State.CONNECTING
         onStatus("connecting to $addrHex ...")
         btExecutor.execute {
-            // SSP on, Secure Connections off (legacy Just Works; widest earbud compatibility)
-            hci.sendCommand(0x03, 0x0056, byteArrayOf(0x01)) // Write_Simple_Pairing_Mode
-            // Create_Connection: BD_ADDR + packet types + page scan rep + reserved + clock offset + role switch
+            // SSP on, Secure Connections off (legacy Just Works; widest earbud compatibility).
+            // Do not report a successful request if the USB/HCI command queue rejected it.
+            if (!hci.sendCommand(0x03, 0x0056, byteArrayOf(0x01))) {
+                state = State.ERROR
+                onStatus("connection failed: could not enable Bluetooth Secure Simple Pairing")
+                return@execute
+            }
+            // Create_Connection: BD_ADDR + packet types + page scan rep + reserved + clock offset + role switch.
             val params = ByteArray(13)
             System.arraycopy(addr, 0, params, 0, 6)
             params[6] = 0x18 // packet types LE: 0xCC18 (DM1/DH1/2-DH3/3-DH5/2-DH5/3-DH3 subset)
@@ -306,7 +311,10 @@ class A2dpSource(
             params[10] = 0x00 // clock offset (unknown)
             params[11] = 0x00
             params[12] = 0x00 // allow role switch: no (we stay master)
-            hci.sendCommand(0x01, 0x0005, params) // Create_Connection 0x0405
+            if (!hci.sendCommand(0x01, 0x0005, params)) { // Create_Connection 0x0405
+                state = State.ERROR
+                onStatus("connection failed: Create_Connection could not be sent to the USB adapter")
+            }
         }
         return true
     }
@@ -337,6 +345,10 @@ class A2dpSource(
                     inquiryNameInFlight = false
                     onLog("Remote name request rejected for current device: status=0x%02X".format(status))
                     requestNextInquiryName()
+                } else if (status != 0 && opcode == 0x0405) {
+                    state = State.ERROR
+                    onLog("Create_Connection rejected by controller: status=0x%02X".format(status))
+                    onStatus("connection failed: controller rejected Create_Connection (status=0x%02X)".format(status))
                 } else if (status != 0 && opcode == Hci.OP_INQUIRY) {
                     val cb = inquiryCallback
                     inquiryCallback = null
