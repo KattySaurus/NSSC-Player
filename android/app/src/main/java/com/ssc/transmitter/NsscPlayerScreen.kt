@@ -176,7 +176,7 @@ private fun TopBar(state: PlayerUiState, onEqualizer: () -> Unit, onSettings: ()
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text("NSSC", fontSize = 23.sp, fontWeight = FontWeight.Black, letterSpacing = 1.5.sp)
             Text("SSC, minus the Samsung.", fontSize = 9.sp,
-                color = NsscMuted, letterSpacing = 0.15.sp, maxLines = 2,
+                color = NsscMuted, letterSpacing = 0.05.sp, maxLines = 1,
                 overflow = TextOverflow.Ellipsis)
         }
         Surface(
@@ -368,13 +368,6 @@ private fun NowPlayingScreen(
         if (state.sourceSpecs.isNotBlank()) {
             Text(state.sourceSpecs, color = NsscMuted, fontSize = 11.sp)
         }
-        Spacer(Modifier.height(22.dp))
-        OutlinedButton(onClick = { onTabChange(PlayerTab.LIBRARY) },
-            modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
-            Icon(Icons.Rounded.LibraryMusic, null)
-            Spacer(Modifier.width(8.dp))
-            Text("Browse music")
-        }
         if (state.queuedTracks.isNotEmpty()) {
             Spacer(Modifier.height(9.dp))
             OutlinedButton(onClick = { queueDialogOpen = true },
@@ -488,12 +481,6 @@ private fun LibraryScreen(
             }
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = onImportPlaylist, modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(12.dp)) {
-                    Icon(Icons.Rounded.PlaylistAdd, null)
-                    Spacer(Modifier.width(6.dp))
-                    Text("Import M3U")
-                }
                 OutlinedButton(onClick = onExportPlaylist, modifier = Modifier.weight(1f),
                     shape = RoundedCornerShape(12.dp), enabled = state.queueSize > 0 || state.currentTrack != null) {
                     Icon(Icons.Rounded.FileUpload, null)
