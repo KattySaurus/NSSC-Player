@@ -3,12 +3,16 @@ package com.ssc.transmitter
 import android.net.Uri
 import android.os.Bundle
 import android.provider.OpenableColumns
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.content.res.ColorStateList
+import android.view.View
 import android.widget.*
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import java.util.Locale
 
-/** Import-only PEQ manager. Individual filter editing is intentionally absent. */
+/** Import-only PEQ manager. PEQ remains a standalone stage in the PCM chain. */
 class PeqActivity : AppCompatActivity() {
     private val app get() = applicationContext as SscApp
     private lateinit var list: LinearLayout
@@ -17,48 +21,89 @@ class PeqActivity : AppCompatActivity() {
         if (uri != null) importPreset(uri)
     }
 
+    private val bg = 0xFF0D0F12.toInt()
+    private val surface = 0xFF171A20.toInt()
+    private val raised = 0xFF222630.toInt()
+    private val accent = 0xFFB8F36B.toInt()
+    private val text = 0xFFF2F3F5.toInt()
+    private val muted = 0xFF9AA1AD.toInt()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.statusBarColor = bg
+        window.navigationBarColor = bg
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(14), dp(18), dp(20))
-            setBackgroundColor(0xFF101318.toInt())
+            setPadding(dp(20), dp(16), dp(20), dp(16))
+            setBackgroundColor(bg)
         }
-        root.addView(TextView(this).apply {
-            text = "Parametric EQ presets"
-            textSize = 22f
-            setTextColor(0xFFF2F3F5.toInt())
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
+
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+        }
+        val heading = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        heading.addView(label("AUDIO PROCESSING", 10f, accent, true))
+        heading.addView(label("Parametric EQ", 25f, text, true).apply {
+            setPadding(0, dp(3), 0, 0)
         })
-        root.addView(TextView(this).apply {
-            text = "Import presets only. NSSC does not provide manual band sliders or filter editing."
-            textSize = 13f; setTextColor(0xFFB0BEC5.toInt()); setPadding(0, dp(8), 0, dp(12))
-        })
-        root.addView(TextView(this).apply {
-            text = "ACCEPTED FILE FORMATS\n• Poweramp Equalizer parametric presets — .json\n• Equalizer APO filter presets — .txt\n\nSupported filters: PK (peaking), LS/LSC (low shelf), HS/HSC (high shelf).\n\nPoweramp low-pass, high-pass and band-pass filters are not supported and will be rejected."
-            textSize = 12f; setTextColor(0xFFCFD5DE.toInt()); setPadding(dp(12), dp(12), dp(12), dp(12))
-            setBackgroundColor(0xFF1B2028.toInt())
-        })
-        val enable = CheckBox(this).apply {
-            text = "Enable active preset"; setTextColor(0xFFF2F3F5.toInt())
+        header.addView(heading, LinearLayout.LayoutParams(0, -2, 1f))
+        header.addView(actionButton("Close", false) { finish() })
+        root.addView(header)
+
+        root.addView(label(
+            "Your imported profile runs as its own processing stage. It does not alter the decoder or SSC encoder.",
+            13f, muted, false
+        ).apply { setPadding(0, dp(8), 0, dp(14)) })
+
+        val formatsCard = card()
+        formatsCard.addView(label("SUPPORTED PRESET FILES", 10f, accent, true))
+        formatsCard.addView(label(
+            "Poweramp Equalizer parametric presets (.json)\nEqualizer APO filter presets (.txt)\n\nSupported filters: PK, LS/LSC and HS/HSC. Unsupported filter types are rejected rather than silently ignored.",
+            12f, text, false
+        ).apply { setPadding(0, dp(8), 0, 0) })
+        root.addView(formatsCard, marginBottom(10))
+
+        val toggleCard = card()
+        val toggleRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+        }
+        val toggleText = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        toggleText.addView(label("Enable equalisation", 15f, text, true))
+        toggleText.addView(label("Apply the active profile during playback", 11f, muted, false)
+            .apply { setPadding(0, dp(3), 0, 0) })
+        toggleRow.addView(toggleText, LinearLayout.LayoutParams(0, -2, 1f))
+        val enable = Switch(this).apply {
             isChecked = PeqStore.enabled(this@PeqActivity)
+            thumbTintList = ColorStateList.valueOf(accent)
+            trackTintList = ColorStateList.valueOf(0xFF59634B.toInt())
             setOnCheckedChangeListener { _, checked ->
-                PeqStore.setEnabled(this@PeqActivity, checked); applyActive()
+                PeqStore.setEnabled(this@PeqActivity, checked)
+                applyActive()
             }
         }
-        root.addView(enable)
-        root.addView(Button(this).apply {
-            text = "Import preset file"; isAllCaps = false
-            setOnClickListener { picker.launch(arrayOf("*/*")) }
-        })
-        status = TextView(this).apply {
-            textSize = 12f; setTextColor(0xFFB0BEC5.toInt()); setPadding(0, dp(8), 0, dp(8))
+        toggleRow.addView(enable)
+        toggleCard.addView(toggleRow)
+        root.addView(toggleCard, marginBottom(10))
+
+        root.addView(actionButton("Import preset file", true) {
+            picker.launch(arrayOf("*/*"))
+        }.apply { contentDescription = "Import a Poweramp JSON or Equalizer APO text preset" },
+            marginBottom(8))
+
+        status = label("", 12f, muted, false).apply {
+            setPadding(dp(2), dp(4), dp(2), dp(8))
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
         root.addView(status)
-        list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        root.addView(ScrollView(this).apply { addView(list) },
-            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
-        root.addView(Button(this).apply { text = "Close"; isAllCaps = false; setOnClickListener { finish() } })
+
+        val scroll = ScrollView(this)
+        list = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        scroll.addView(list)
+        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
         refresh()
     }
@@ -75,12 +120,18 @@ class PeqActivity : AppCompatActivity() {
             val profiles = PeqStore.profiles(this).toMutableList()
             val names = ArrayList<String>()
             imported.forEach { p ->
-                var unique = p.name; var suffix = 2
-                while (profiles.any { it.name.equals(unique, true) }) { unique = "${p.name} ($suffix)"; suffix++ }
-                profiles.add(p.copy(name = unique)); names.add(unique)
+                var unique = p.name
+                var suffix = 2
+                while (profiles.any { it.name.equals(unique, true) }) {
+                    unique = "${p.name} ($suffix)"
+                    suffix++
+                }
+                profiles.add(p.copy(name = unique))
+                names.add(unique)
             }
             PeqStore.saveProfiles(this, profiles)
-            if (PeqStore.activeName(this) == null && names.isNotEmpty()) PeqStore.setActive(this, names.first())
+            if (PeqStore.activeName(this) == null && names.isNotEmpty())
+                PeqStore.setActive(this, names.first())
             applyActive()
             status.text = "Imported: ${names.joinToString(", ")}"
             Toast.makeText(this, "Imported ${names.size} preset(s)", Toast.LENGTH_LONG).show()
@@ -101,40 +152,55 @@ class PeqActivity : AppCompatActivity() {
         list.removeAllViews()
         val profiles = PeqStore.profiles(this)
         val active = PeqStore.activeName(this)
-        status.text = if (profiles.isEmpty()) "No presets imported yet." else "Active: ${active ?: "none"}"
+        status.text = if (profiles.isEmpty()) "No presets imported yet."
+            else "${profiles.size} preset(s) · Active: ${active ?: "none"}"
+        if (profiles.isEmpty()) {
+            val empty = card()
+            empty.addView(label("No profiles yet", 16f, text, true))
+            empty.addView(label("Import a supported preset to add it to your playback chain.", 12f, muted, false)
+                .apply { setPadding(0, dp(5), 0, 0) })
+            list.addView(empty, marginBottom(8))
+        }
         profiles.forEach { p ->
-            val card = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(10), dp(12), dp(10))
-                setBackgroundColor(if (p.name == active) 0xFF202A1B.toInt() else 0xFF1B2028.toInt())
+            val isActive = p.name == active
+            val item = card().apply {
+                background = rounded(if (isActive) 0xFF202A1B.toInt() else surface, 18)
             }
-            card.addView(TextView(this).apply {
-                text = p.name + if (p.name == active) "  ✓ ACTIVE" else ""
-                textSize = 14f; setTextColor(0xFFF2F3F5.toInt()); setTypeface(typeface, android.graphics.Typeface.BOLD)
-            })
-            card.addView(TextView(this).apply {
-                text = "%.1f dB preamp  ·  ${p.filters.size} filters".format(p.preampDb)
-                textSize = 11f; setTextColor(0xFFB0BEC5.toInt())
-            })
-            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            row.addView(Button(this@PeqActivity).apply {
-                text = if (p.name == active) "Active" else "Activate"; isEnabled = p.name != active; isAllCaps = false
-                setOnClickListener { PeqStore.setActive(this@PeqActivity, p.name); applyActive(); refresh() }
-            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            row.addView(Button(this@PeqActivity).apply {
-                text = "Delete"; isAllCaps = false
-                setOnClickListener {
-                    androidx.appcompat.app.AlertDialog.Builder(this@PeqActivity)
-                        .setTitle("Delete preset?").setMessage("Delete '${p.name}'?")
-                        .setNegativeButton("Cancel", null)
-                        .setPositiveButton("Delete") { _, _ ->
-                            PeqStore.saveProfiles(this@PeqActivity, profiles.filterNot { it.name == p.name })
-                            if (active == p.name) PeqStore.setActive(this@PeqActivity, null)
-                            applyActive(); refresh()
-                        }.show()
-                }
-            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            card.addView(row)
-            list.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+            val titleRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+            }
+            titleRow.addView(label(p.name, 15f, text, true),
+                LinearLayout.LayoutParams(0, -2, 1f))
+            if (isActive) titleRow.addView(label("ACTIVE", 9f, accent, true))
+            item.addView(titleRow)
+            item.addView(label(
+                "${"%.1f".format(Locale.US, p.preampDb)} dB preamp  ·  ${p.filters.size} filters",
+                11f, muted, false
+            ).apply { setPadding(0, dp(5), 0, dp(10)) })
+            val buttons = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+            }
+            buttons.addView(actionButton(if (isActive) "Active profile" else "Activate", !isActive) {
+                PeqStore.setActive(this@PeqActivity, p.name)
+                applyActive()
+                refresh()
+            }, LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(8) })
+            buttons.addView(actionButton("Delete", false) {
+                androidx.appcompat.app.AlertDialog.Builder(this@PeqActivity)
+                    .setTitle("Delete preset?")
+                    .setMessage("Delete '${p.name}'?")
+                    .setNegativeButton("Cancel", null)
+                    .setPositiveButton("Delete") { _, _ ->
+                        PeqStore.saveProfiles(this@PeqActivity,
+                            profiles.filterNot { it.name == p.name })
+                        if (active == p.name) PeqStore.setActive(this@PeqActivity, null)
+                        applyActive()
+                        refresh()
+                    }.show()
+            }, LinearLayout.LayoutParams(0, dp(44), 1f))
+            item.addView(buttons)
+            list.addView(item, marginBottom(8))
         }
     }
 
@@ -142,5 +208,40 @@ class PeqActivity : AppCompatActivity() {
         app.player.peqProcessor = PeqStore.loadActiveProcessor(this, app.player.targetRate)
         app.logBus.log("PEQ: ${if (app.player.peqProcessor == null) "disabled" else "active preset '${PeqStore.activeName(this)}'"}")
     }
-    private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
+
+    private fun card() = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(14), dp(13), dp(14), dp(13))
+        background = rounded(surface, 18)
+    }
+
+    private fun label(value: String, size: Float, color: Int, bold: Boolean) =
+        TextView(this).apply {
+            text = value
+            textSize = size
+            setTextColor(color)
+            if (bold) setTypeface(typeface, Typeface.BOLD)
+        }
+
+    private fun actionButton(title: String, primary: Boolean, action: () -> Unit) =
+        Button(this).apply {
+            text = title
+            isAllCaps = false
+            textSize = 13f
+            minHeight = dp(44)
+            setPadding(dp(14), 0, dp(14), 0)
+            background = rounded(if (primary) accent else raised, 14)
+            setTextColor(if (primary) 0xFF17200D.toInt() else text)
+            setOnClickListener { action() }
+        }
+
+    private fun rounded(color: Int, radius: Int) = GradientDrawable().apply {
+        setColor(color)
+        cornerRadius = dp(radius).toFloat()
+    }
+
+    private fun marginBottom(value: Int) =
+        LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(value) }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 }
