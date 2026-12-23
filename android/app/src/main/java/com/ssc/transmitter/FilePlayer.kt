@@ -85,6 +85,8 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
     @Volatile private var directInt32 = false
     @Volatile private var flac24Bit = false
     private val intConversionScratch = FloatArray(FRAME_INT16S)
+    // Reused when a 24-bit FLAC is played through the standard 16-bit SSC mode.
+    private val int16ConversionScratch = IntArray(FRAME_INT16S)
     private var ringWrite = 0
     private var ringRead = 0
     private var ringCount = 0
@@ -782,7 +784,7 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
                 // Once the reserve has been consumed, require the full startup
                 // prebuffer again before feeding another SSC frame. Without this,
                 // ringPrimed stayed true forever and recovery began at one frame.
-                if (!terminal && ringPrimed && ringCount < lowWaterSamples) {
+                if (running && !eof && ringPrimed && ringCount < lowWaterSamples) {
                     ringPrimed = false
                     diagnostic("PCM ring reserve depleted; re-priming before playback resumes")
                 }
@@ -897,7 +899,7 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
                     ringRead = (ringRead + 1) % intRing.size
                 }
                 ringCount -= dst.size; pcmSamplesRead += dst.size.toLong(); ringLock.notifyAll(); delivered = true
-                if (!terminal && ringPrimed && ringCount < lowWaterSamples) {
+                if (running && !eof && ringPrimed && ringCount < lowWaterSamples) {
                     ringPrimed = false
                     diagnostic("Signed-24 PCM ring reserve depleted; re-priming before playback resumes")
                 }
@@ -927,12 +929,22 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
         return delivered
     }
 
-    /** Narrow PCM16 path for plain SSC. */
+    /** Narrow PCM16 path for plain SSC, including native signed-24 FLAC rings. */
     override fun readFrame(dst: ShortArray): Boolean {
+        if (directInt32) {
+            // A same-rate 24-bit FLAC uses only intRing to preserve exact samples.
+            // Plain 16-bit SSC still needs a valid reader: process at 24-bit
+            // precision (including ReplayGain/PEQ/master gain), then down-convert.
+            if (!readFrameInt32(int16ConversionScratch)) return false
+            for (i in dst.indices) {
+                dst[i] = SscProtocol.signed24ToSigned16(int16ConversionScratch[i])
+            }
+            return true
+        }
         val wide = FloatArray(dst.size)
         if (!readFrameSamples(wide)) return false
         for (i in dst.indices) {
-            dst[i] = (wide[i] * 32768.0f).toInt().coerceIn(-32768, 32767).toShort()
+            dst[i] = SscProtocol.normalizedFloatToSigned16(wide[i])
         }
         return true
     }
