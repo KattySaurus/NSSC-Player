@@ -2,60 +2,72 @@
 
 **Samsung Seamless Codec on Android — without a Samsung phone or root.**
 
-NSSC Player is an experimental Android music player that sends local audio to compatible Samsung Galaxy Buds using Samsung Seamless Codec (SSC). It uses an external USB Bluetooth HCI adapter and its own Bluetooth host/transport path instead of Android's built-in Bluetooth audio pipeline.
+NSSC Player is an Android music player that sends local audio to compatible Samsung Galaxy Buds using Samsung Seamless Codec (SSC). It uses an external USB Bluetooth HCI adapter and its own Bluetooth host/transport path instead of Android's built-in Bluetooth audio pipeline.
 
-> **v0.8.0 — public beta.** This is an early release. Hardware compatibility is limited, and some features still need broader real-device testing.
+> **v1.0.0 — first stable public release.** NSSC now supports all four implemented SSC mode profiles: Standard 44.1 kHz, Standard 48 kHz, HiFi 48 kHz and UHQ 96 kHz.
 
 ## Features
 
-- SSC **UHQ** — 96 kHz, 24-bit.
-- SSC **HiFi** — 48 kHz, 24-bit.
-- Local music library and folder browsing.
-- Playback queue, queue reordering, shuffle and folder-scoped playback.
-- Background playback and Android media-session controls.
-- FLAC decoding and PCM resampling.
-- USB adapter discovery, pairing and connection diagnostics.
-- Manual update checking and GitHub issue feedback.
+### Samsung Seamless Codec
+- **Standard SSC 44.1 kHz / 16-bit**.
+- **Standard SSC 48 kHz / 16-bit**.
+- **SSC HiFi 48 kHz / 24-bit**.
+- **SSC UHQ v2 96 kHz / 24-bit**.
+- Capability-aware mode negotiation, including UHQ compatibility handling.
+- Bitrate selection and stream-side handling for the supported modes.
+- PCM conversion and resampling for common source formats.
 
-**Standard SSC is intentionally disabled in v0.8.0.** It will be reconsidered in a later release after its 24-bit-to-16-bit conversion path is fixed and tested.
+### Music player
+- Local music library with folder browsing and search.
+- Playback queue, queue reordering, shuffle and folder-scoped playback.
+- FLAC decoding and PCM resampling.
+- Background playback, Android media-session and lock-screen controls.
+- Earbud AVRCP controls for playback, track skipping and volume.
+- Adjustable sleep timer.
+- ReplayGain and standalone parametric equalizer (PEQ) preset import.
+
+### Bluetooth and maintenance
+- External USB Bluetooth HCI adapter discovery and permission handling.
+- Pairing, connection status and diagnostics.
+- Manual update checking and GitHub issue feedback.
 
 ## Requirements
 
 - Android 8.0 (API 26) or newer.
 - USB host/OTG support and a compatible USB Bluetooth HCI adapter.
-- Compatible Samsung Galaxy Buds that advertise the SSC vendor codec.
+- Compatible Samsung Galaxy Buds that advertise the SSC vendor codec and the selected mode.
 - The USB adapter must remain connected while listening.
 
-The phone's internal Bluetooth controller is not supported by this release.
+NSSC Player uses the external USB adapter directly. The phone's internal Bluetooth controller is not supported by this project.
 
 ### Development-tested setup
 
-Development has primarily used a REDMAGIC 11S Pro, a Realtek RTL8761BU USB Bluetooth adapter (USB ID 0BDA:A728), and Galaxy Buds4 Pro. This does not guarantee compatibility with other phones, Android builds, adapters or earbud models. See [hardware compatibility](docs/HARDWARE_COMPAT.md).
+Development and primary hardware testing have used a REDMAGIC 11S Pro, a Realtek RTL8761BU USB Bluetooth adapter (USB ID 0BDA:A728), and Galaxy Buds4 Pro. This does not guarantee compatibility with other phones, Android builds, adapters or earbud models. See [hardware compatibility](docs/HARDWARE_COMPAT.md).
 
 ## Install
 
-1. Download the latest stable APK from [GitHub Releases](https://github.com/KattySaurus/NSSC-Player/releases). Avoid development builds unless you are specifically testing them.
+1. Download the latest stable APK from [GitHub Releases](https://github.com/KattySaurus/NSSC-Player/releases).
 2. Install the APK. Android may ask you to allow installs from your browser or file manager.
 3. Connect the USB Bluetooth adapter using a suitable USB-C OTG adapter.
 4. Open NSSC Player and grant USB access when prompted.
 5. Put your supported Galaxy Buds into pairing mode.
-6. Open the Bluetooth section in Settings, scan, then pair and connect.
-7. Choose UHQ or HiFi and start playback.
+6. Open the Bluetooth section, scan, then pair and connect.
+7. Select the SSC mode you want to use and start playback.
 
-An earlier development APK may not accept an in-place update if it was signed with a different key or has a higher version code. Back up anything important before reinstalling.
+If Android reports that the app cannot be installed as an update, the existing installation may have been signed with a different key. Back up anything important before uninstalling; uninstalling removes app-private settings and queue state.
 
 ## Known limitations
 
-- Only SSC UHQ and HiFi are enabled in this release.
-- A compatible external USB Bluetooth adapter is required.
-- Adapter and earbud compatibility is not universal.
+- A compatible external USB Bluetooth adapter is required; internal-phone Bluetooth is not supported.
+- Adapter, phone and earbud compatibility is not universal. A device must advertise support for the selected SSC mode.
+- The four selectable profiles are the SSC modes implemented by NSSC; they do not imply support for every possible proprietary codec extension or future SSC revision.
+- Source fidelity depends on the decoder's actual PCM output. A 24-bit SSC transport mode cannot restore precision lost if a decoder supplies only 16-bit PCM.
 - USB power, OTG behaviour and background-process policies vary by phone.
 - Automated CI build and unit tests do not replace testing across Android devices and hardware combinations.
-- The in-app updater requires a public repository and a published stable release.
 
 ## Troubleshooting and feedback
 
-Use the built-in diagnostics if adapter discovery, pairing or streaming fails. When [opening an issue](https://github.com/KattySaurus/NSSC-Player/issues), include the app version, Android device/OS, adapter model and relevant logs. Remove Bluetooth addresses, device serials and other personal identifiers from logs before posting them publicly.
+Use the built-in diagnostics if adapter discovery, pairing or streaming fails. When [opening an issue](https://github.com/KattySaurus/NSSC-Player/issues), include the app version, Android device/OS, adapter model, selected SSC mode and relevant logs. Remove Bluetooth addresses, device serials and other personal identifiers from logs before posting them publicly.
 
 ## Licensing and project status
 
@@ -63,4 +75,6 @@ Original NSSC Player code is licensed under the MIT License; see [LICENSE](LICEN
 
 Credits to Qwen4-35B-A3B for doing part of the work and ChatGPT for doing the rest, couldn't have debugged this without them.
 
+NSSC Player is an independent community project and is not affiliated with or endorsed by Samsung. Samsung, Galaxy Buds and Samsung Seamless Codec are trademarks or product names of their respective owners.
 
+The app is provided as-is, without warranty.
