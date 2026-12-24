@@ -182,7 +182,7 @@ class HrtfProcessor(angleDegrees: Float, sampleRate: Int) {
 
         // Compact pinna-like reflection/notch pattern; intentionally conservative.
         val pinna = floatArrayOf(1.0f, 0f, 0f, -0.16f, 0f, -0.10f, 0f, 0.06f)
-        val pinnaSum = pinna.sum()
+        val pinnaSum = pinna.sum().toDouble()
         for (i in lowPass.indices) {
             var value = 0.0
             for (k in pinna.indices) {
