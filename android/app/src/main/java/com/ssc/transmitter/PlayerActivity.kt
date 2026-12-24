@@ -181,15 +181,22 @@ class PlayerActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         hideSystemNavigationBar()
-        prefs.getString("sscModeName", null)?.let { saved ->
-            a2dp.mode = when (saved) {
+        val savedConfig = prefs.getInt("sscModeConfig", -1)
+        a2dp.mode = when (savedConfig) {
+            A2dpSource.MODE_44.configByte -> A2dpSource.MODE_44
+            A2dpSource.MODE_48.configByte -> A2dpSource.MODE_48
+            A2dpSource.MODE_HIFI48.configByte -> A2dpSource.MODE_HIFI48
+            A2dpSource.MODE_UHQ96.configByte -> A2dpSource.MODE_UHQ96
+            else -> when (prefs.getString("sscModeName", null)) {
                 A2dpSource.MODE_44.name -> A2dpSource.MODE_44
                 A2dpSource.MODE_48.name -> A2dpSource.MODE_48
                 A2dpSource.MODE_HIFI48.name -> A2dpSource.MODE_HIFI48
                 else -> A2dpSource.MODE_UHQ96
             }
-            a2dp.bitrate = a2dp.mode.defaultBitrate
         }
+        val savedBitrate = prefs.getInt("sscBitrate_${a2dp.mode.configByte}", a2dp.mode.defaultBitrate)
+        a2dp.bitrate = a2dp.mode.bitrates.firstOrNull { it == savedBitrate } ?: a2dp.mode.defaultBitrate
+        prefs.edit().putInt("sscModeConfig", a2dp.mode.configByte).apply()
         volumePercent = prefs.getInt("volumePercent", 100).coerceIn(0, 100)
         replayGainEnabled = prefs.getBoolean("replayGainEnabled", true)
         player.volumePercent = volumePercent
