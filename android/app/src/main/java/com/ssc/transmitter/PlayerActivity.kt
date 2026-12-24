@@ -18,7 +18,6 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
-import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import kotlin.math.roundToInt
@@ -263,7 +262,6 @@ class PlayerActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        hideSystemNavigationBar()
         hideSystemNavigationBar()
         val savedReplayGain = prefs.getBoolean("replayGainEnabled", true)
         if (savedReplayGain != replayGainEnabled) setReplayGainEnabled(savedReplayGain)
