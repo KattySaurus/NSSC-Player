@@ -181,67 +181,43 @@ class SettingsActivity : AppCompatActivity() {
         }
         diagnosticsPanel.addView(statusCard)
         val closeBtn = findViewById<android.view.View>(R.id.setBtnClose)
-        (closeBtn.parent as android.view.ViewGroup).addView(
-            android.widget.Button(this, null, 0).apply {
-                text = "ReplayGain settings"
-                textSize = 12f
-                isAllCaps = false
-                setOnClickListener { startActivity(Intent(this@SettingsActivity, ReplayGainActivity::class.java)) }
-            }, (closeBtn.parent as android.view.ViewGroup).indexOfChild(closeBtn))
-        (closeBtn.parent as android.view.ViewGroup).addView(
-            android.widget.Button(this, null, 0).apply {
-                text = "Audio effects & spatial"
-                textSize = 12f
-                isAllCaps = false
-                setOnClickListener { startActivity(Intent(this@SettingsActivity, AudioDspActivity::class.java)) }
-            }, (closeBtn.parent as android.view.ViewGroup).indexOfChild(closeBtn))
-        (closeBtn.parent as android.view.ViewGroup).addView(
-            android.widget.Button(this, null, 0).apply {
-                text = "Parametric EQ presets"
-                textSize = 12f
-                isAllCaps = false
-                setOnClickListener { startActivity(Intent(this@SettingsActivity, PeqActivity::class.java)) }
-            }, (closeBtn.parent as android.view.ViewGroup).indexOfChild(closeBtn))
-        (closeBtn.parent as android.view.ViewGroup).addView(
-            android.widget.Button(this, null, 0).apply {
-                text = "Check for updates"
-                textSize = 12f
-                isAllCaps = false
-                setOnClickListener { NsscUpdater(this@SettingsActivity).check() }
-            }, (closeBtn.parent as android.view.ViewGroup).indexOfChild(closeBtn))
-        val diagnosticsCopyButton = android.widget.Button(this, null, 0).apply {
-            text = "Copy diagnostics"
-            textSize = 12f
-            isAllCaps = false
-            setOnClickListener { copyDiagnostics() }
+        val settingsParent = closeBtn.parent as android.view.ViewGroup
+        settingsParent.addView(settingsActionButton("ReplayGain settings") {
+            startActivity(Intent(this@SettingsActivity, ReplayGainActivity::class.java))
+        }, settingsParent.indexOfChild(closeBtn))
+        settingsParent.addView(settingsActionButton("Audio effects & spatial") {
+            startActivity(Intent(this@SettingsActivity, AudioDspActivity::class.java))
+        }, settingsParent.indexOfChild(closeBtn))
+        settingsParent.addView(settingsActionButton("Parametric EQ presets") {
+            startActivity(Intent(this@SettingsActivity, PeqActivity::class.java))
+        }, settingsParent.indexOfChild(closeBtn))
+        settingsParent.addView(settingsActionButton("Check for updates") {
+            NsscUpdater(this@SettingsActivity).check()
+        }, settingsParent.indexOfChild(closeBtn))
+
+        val diagnosticsCopyButton = settingsActionButton("Copy diagnostics") { copyDiagnostics() }
+        val diagnosticsPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = android.view.View.GONE
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            setBackgroundColor(0xFF171A20.toInt())
         }
         diagnosticsPanel.addView(diagnosticsCopyButton)
-        val settingsParent = closeBtn.parent as android.view.ViewGroup
         settingsParent.addView(diagnosticsPanel, settingsParent.indexOfChild(closeBtn))
-        settingsParent.addView(android.widget.Button(this, null, 0).apply {
-            text = "Diagnostics & troubleshooting"
-            textSize = 12f
-            isAllCaps = false
-            setOnClickListener {
-                diagnosticsPanel.visibility =
-                    if (diagnosticsPanel.visibility == android.view.View.VISIBLE)
-                        android.view.View.GONE else android.view.View.VISIBLE
-            }
+        settingsParent.addView(settingsActionButton("Diagnostics & troubleshooting") {
+            diagnosticsPanel.visibility =
+                if (diagnosticsPanel.visibility == android.view.View.VISIBLE)
+                    android.view.View.GONE else android.view.View.VISIBLE
         }, settingsParent.indexOfChild(closeBtn))
-        (closeBtn.parent as android.view.ViewGroup).addView(
-            android.widget.Button(this, null, 0).apply {
-                text = "Send feedback"
-                textSize = 12f
-                isAllCaps = false
-                setOnClickListener {
-                    val issuesUrl = "https://github.com/KattySaurus/NSSC-Player/issues"
-                    try {
-                        startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(issuesUrl)))
-                    } catch (e: android.content.ActivityNotFoundException) {
-                        Toast.makeText(this@SettingsActivity, "No browser is available to open the feedback page.", Toast.LENGTH_LONG).show()
-                    }
-                }
-            })
+        settingsParent.addView(settingsActionButton("Send feedback") {
+            val issuesUrl = "https://github.com/KattySaurus/NSSC-Player/issues"
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(issuesUrl)))
+            } catch (e: android.content.ActivityNotFoundException) {
+                Toast.makeText(this@SettingsActivity, "No browser is available to open the feedback page.", Toast.LENGTH_LONG).show()
+            }
+        })
+
         deviceList = findViewById(R.id.setDeviceList)
         scanList = findViewById(R.id.setScanList)
         scanButton = findViewById(R.id.setBtnScan)
@@ -586,6 +562,25 @@ class SettingsActivity : AppCompatActivity() {
             ).apply { bottomMargin = dp(7) })
         }
     }
+
+    private fun settingsActionButton(label: String, onClick: () -> Unit) =
+        com.google.android.material.button.MaterialButton(this).apply {
+            text = label
+            textSize = 13f
+            isAllCaps = false
+            cornerRadius = dp(13)
+            insetTop = dp(2)
+            insetBottom = dp(2)
+            setTextColor(0xFFE9EDF2.toInt())
+            backgroundTintList = android.content.res.ColorStateList.valueOf(0xFF252B34.toInt())
+            strokeWidth = dp(1)
+            strokeColor = android.content.res.ColorStateList.valueOf(0xFF39424E.toInt())
+            setOnClickListener { onClick() }
+            layoutParams = android.view.ViewGroup.MarginLayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT, dp(48)).apply {
+                bottomMargin = dp(7)
+            }
+        }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
