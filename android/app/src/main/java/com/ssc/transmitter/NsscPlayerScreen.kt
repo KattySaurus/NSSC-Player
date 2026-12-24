@@ -122,7 +122,11 @@ fun NsscPlayerScreen(
     Scaffold(
         containerColor = NsscBackground,
         bottomBar = {
-            NavigationBar(containerColor = NsscSurface, contentColor = NsscText) {
+            NavigationBar(
+                modifier = Modifier.height(68.dp),
+                containerColor = NsscSurface, contentColor = NsscText,
+                windowInsets = WindowInsets(0.dp)
+            ) {
                 NavigationBarItem(
                     selected = state.tab == PlayerTab.NOW_PLAYING,
                     onClick = { onTabChange(PlayerTab.NOW_PLAYING) },
@@ -170,13 +174,13 @@ fun NsscPlayerScreen(
 private fun TopBar(state: PlayerUiState, onEqualizer: () -> Unit, onSettings: () -> Unit,
                    onSleepTimer: (Int) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 16.dp),
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text("NSSC", fontSize = 23.sp, fontWeight = FontWeight.Black, letterSpacing = 1.5.sp)
-            Text("SSC, minus the Samsung.", fontSize = 9.sp,
-                color = NsscMuted, letterSpacing = 0.15.sp, maxLines = 2,
+            Text("NSSC", fontSize = 22.sp, fontWeight = FontWeight.Black, letterSpacing = 1.2.sp, maxLines = 1, softWrap = false)
+            Text("SSC without Samsung", fontSize = 9.sp,
+                color = NsscMuted, letterSpacing = 0.1.sp, maxLines = 1, softWrap = false,
                 overflow = TextOverflow.Ellipsis)
         }
         Surface(
@@ -241,12 +245,12 @@ private fun NowPlayingScreen(
     val track = state.currentTrack
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-            .padding(horizontal = 22.dp),
+            .padding(horizontal = 18.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Spacer(Modifier.height(4.dp))
         Surface(
-            modifier = Modifier.fillMaxWidth(0.68f).aspectRatio(1f).heightIn(max = 210.dp),
+            modifier = Modifier.fillMaxWidth(0.62f).aspectRatio(1f).heightIn(max = 180.dp),
             shape = RoundedCornerShape(24.dp),
             color = NsscSurfaceHigh
         ) {
@@ -260,7 +264,7 @@ private fun NowPlayingScreen(
                 }
             }
         }
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(8.dp))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text(
@@ -271,7 +275,7 @@ private fun NowPlayingScreen(
                         repeatDelayMillis = 1_800,
                         velocity = 32.dp
                     ),
-                    fontSize = 23.sp,
+                    fontSize = 22.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1
                 )
@@ -286,7 +290,12 @@ private fun NowPlayingScreen(
                 Icon(Icons.Rounded.Shuffle, "Shuffle active", tint = NsscAccent)
             }
         }
-        Spacer(Modifier.height(7.dp))
+        if (state.sourceSpecs.isNotBlank()) {
+            Text(state.sourceSpecs, color = NsscMuted, fontSize = 10.sp,
+                modifier = Modifier.fillMaxWidth().padding(top = 3.dp),
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        Spacer(Modifier.height(4.dp))
         val duration = state.durationMs.coerceAtLeast(0L)
         var seeking by remember { mutableStateOf(false) }
         val seekValue = remember {
@@ -338,7 +347,7 @@ private fun NowPlayingScreen(
         }
         Spacer(Modifier.height(6.dp))
         Row(
-            Modifier.fillMaxWidth().padding(top = 12.dp),
+            Modifier.fillMaxWidth().padding(top = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text("PLAYER VOLUME", color = NsscMuted, fontSize = 10.sp,
@@ -353,11 +362,12 @@ private fun NowPlayingScreen(
             valueRange = 0f..1f,
             colors = SliderDefaults.colors(
                 thumbColor = NsscAccent,
-                activeTrackColor = NsscAccent
+                activeTrackColor = NsscAccent,
+                inactiveTrackColor = NsscSurfaceHigh
             )
         )
         Row(
-            Modifier.fillMaxWidth().padding(top = 4.dp),
+            Modifier.fillMaxWidth().padding(top = 0.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text("REPLAYGAIN", color = NsscMuted, fontSize = 10.sp,
@@ -365,10 +375,7 @@ private fun NowPlayingScreen(
                 modifier = Modifier.weight(1f))
             Switch(checked = state.replayGainEnabled, onCheckedChange = onReplayGainChange)
         }
-        if (state.sourceSpecs.isNotBlank()) {
-            Text(state.sourceSpecs, color = NsscMuted, fontSize = 11.sp)
-        }
-        Spacer(Modifier.height(22.dp))
+        Spacer(Modifier.height(14.dp))
         OutlinedButton(onClick = { onTabChange(PlayerTab.LIBRARY) },
             modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
             Icon(Icons.Rounded.LibraryMusic, null)
