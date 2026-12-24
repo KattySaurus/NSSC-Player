@@ -45,6 +45,8 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
     @Volatile var peqProcessor: PeqProcessor? = null
     /** Optional low-cost stereo DSP stage; null is bit-transparent bypass. */
     @Volatile var dspProcessor: AudioDspProcessor? = null
+    /** Optional binaural HRTF virtual-speaker stage; null is exact bypass. */
+    @Volatile var hrtfProcessor: HrtfProcessor? = null
     @Volatile var looping = true
     /** Routed into persistent playback diagnostics by SscApp. */
     @Volatile var onDiagnostic: ((String) -> Unit)? = null
@@ -803,6 +805,7 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
             // and master volume, matching the conventional processing order.
             applyReplayGain(dst)
             dspProcessor?.process(dst, targetRate)
+            hrtfProcessor?.process(dst, targetRate)
             val processor = peqProcessor
             if (processor != null) processor.process(dst, volumePercent, targetRate)
             else applyPcmVolume(dst, volumePercent)
@@ -916,6 +919,7 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
             }
             val dsp = dspProcessor
             if (dsp != null) {
+                hrtfProcessor?.process(intConversionScratch, targetRate)
                 for (i in dst.indices) intConversionScratch[i] = dst[i] / 8388608.0f
                 dsp.process(intConversionScratch, targetRate)
                 for (i in dst.indices) dst[i] = Math.round(intConversionScratch[i] * 8388608.0f).coerceIn(-8388608, 8388607)
