@@ -196,12 +196,6 @@ class SettingsActivity : AppCompatActivity() {
         }, settingsParent.indexOfChild(closeBtn))
 
         val diagnosticsCopyButton = settingsActionButton("Copy diagnostics") { copyDiagnostics() }
-        val diagnosticsPanel = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            visibility = android.view.View.GONE
-            setPadding(dp(12), dp(8), dp(12), dp(8))
-            setBackgroundColor(0xFF171A20.toInt())
-        }
         diagnosticsPanel.addView(diagnosticsCopyButton)
         settingsParent.addView(diagnosticsPanel, settingsParent.indexOfChild(closeBtn))
         settingsParent.addView(settingsActionButton("Diagnostics & troubleshooting") {
