@@ -240,8 +240,7 @@ private fun NowPlayingScreen(
     var queueDialogOpen by remember { mutableStateOf(false) }
     val track = state.currentTrack
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-            .padding(horizontal = 22.dp),
+        Modifier.fillMaxSize().padding(horizontal = 22.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Spacer(Modifier.height(4.dp))
@@ -342,6 +341,10 @@ private fun NowPlayingScreen(
             }
         }
         Spacer(Modifier.height(6.dp))
+        Column(
+            Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
         Row(
             Modifier.fillMaxWidth().padding(top = 4.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -433,6 +436,7 @@ private fun NowPlayingScreen(
             )
         }
         Spacer(Modifier.height(20.dp))
+        }
     }
 }
 
