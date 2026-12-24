@@ -57,6 +57,16 @@
             android:parentActivityName=".SettingsActivity" />
 
         <activity
+            android:name=".AudioDspActivity"
+            android:exported="false"
+            android:parentActivityName=".SettingsActivity" />
+
+        <activity
+            android:name=".ReplayGainActivity"
+            android:exported="false"
+            android:parentActivityName=".SettingsActivity" />
+
+        <activity
             android:name=".SettingsActivity"
             android:exported="false"
             android:parentActivityName=".PlayerActivity" />

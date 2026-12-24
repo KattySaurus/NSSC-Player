@@ -68,7 +68,8 @@ data class PlayerUiState(
     val discoveredDevices: List<BtstackBackend.DiscoveredDevice> = emptyList(),
     val bluetoothFlowStatus: String = "Waiting for Bluetooth",
     val scanningBluetooth: Boolean = false,
-    val sscReady: Boolean = false
+    val sscReady: Boolean = false,
+    val sscModeName: String = "96 kHz UHQ / 24-bit"
 )
 
 @Composable
@@ -111,6 +112,7 @@ fun NsscPlayerScreen(
     onScanBluetooth: () -> Unit,
     onConnectBluetooth: (String) -> Unit,
     onDisconnectBluetooth: () -> Unit,
+    onSelectSscMode: (String) -> Unit,
     onEqualizer: () -> Unit,
     onSettings: () -> Unit
 ) {
@@ -159,7 +161,7 @@ fun NsscPlayerScreen(
                     onFolderClick, onFolderPlay, onTrackClick, onShuffleAll, onQueueTrack
                 )
                 PlayerTab.BLUETOOTH -> BluetoothScreen(
-                    state, onScanBluetooth, onConnectBluetooth, onDisconnectBluetooth
+                    state, onScanBluetooth, onConnectBluetooth, onDisconnectBluetooth, onSelectSscMode
                 )
             }
         }
@@ -174,16 +176,6 @@ private fun TopBar(state: PlayerUiState, onEqualizer: () -> Unit, onSettings: ()
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(9.dp)
     ) {
-        Surface(
-            modifier = Modifier.size(38.dp),
-            color = NsscSurfaceHigh,
-            shape = RoundedCornerShape(12.dp)
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(Icons.Rounded.GraphicEq, contentDescription = "NSSC",
-                    tint = NsscAccent, modifier = Modifier.size(25.dp))
-            }
-        }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
             Text("NSSC", fontSize = 22.sp, fontWeight = FontWeight.Black,
                 letterSpacing = 1.35.sp, maxLines = 1, softWrap = false)
@@ -194,23 +186,35 @@ private fun TopBar(state: PlayerUiState, onEqualizer: () -> Unit, onSettings: ()
         IconButton(onClick = onEqualizer) {
             Icon(Icons.Rounded.Equalizer, contentDescription = "Equalizer", tint = NsscAccent)
         }
-        var timerMenu by remember { mutableStateOf(false) }
-        Box {
-            IconButton(onClick = { timerMenu = true }) {
-                Icon(Icons.Rounded.Bedtime, contentDescription = "Sleep timer", tint = NsscMuted)
-            }
-            DropdownMenu(expanded = timerMenu, onDismissRequest = { timerMenu = false }) {
-                listOf(15, 30, 45, 60, 90).forEach { minutes ->
-                    DropdownMenuItem(text = { Text("$minutes minutes") }, onClick = {
-                        timerMenu = false
-                        onSleepTimer(minutes)
-                    })
+        var timerDialog by remember { mutableStateOf(false) }
+        var timerMinutes by remember { mutableFloatStateOf(30f) }
+        IconButton(onClick = { timerDialog = true }) {
+            Icon(Icons.Rounded.Bedtime, contentDescription = "Sleep timer", tint = NsscMuted)
+        }
+        if (timerDialog) {
+            AlertDialog(
+                onDismissRequest = { timerDialog = false },
+                title = { Text("Sleep timer") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("${timerMinutes.toInt()} minutes", color = NsscAccent, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                        Slider(value = timerMinutes, onValueChange = { timerMinutes = it }, valueRange = 1f..240f, steps = 238)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("1 min", color = NsscMuted, fontSize = 11.sp)
+                            Text("4 hours", color = NsscMuted, fontSize = 11.sp)
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { timerDialog = false; onSleepTimer(timerMinutes.toInt().coerceIn(1, 240)) }) { Text("Start timer") }
+                },
+                dismissButton = {
+                    Row {
+                        TextButton(onClick = { timerDialog = false; onSleepTimer(0) }) { Text("Cancel timer") }
+                        TextButton(onClick = { timerDialog = false }) { Text("Close") }
+                    }
                 }
-                DropdownMenuItem(text = { Text("Cancel timer") }, onClick = {
-                    timerMenu = false
-                    onSleepTimer(0)
-                })
-            }
+            )
         }
         IconButton(onClick = onSettings) {
             Icon(Icons.Rounded.Settings, contentDescription = "Settings", tint = NsscMuted)
@@ -237,13 +241,15 @@ private fun NowPlayingScreen(
     ) {
         Spacer(Modifier.height(4.dp))
         Surface(
-            modifier = Modifier.fillMaxWidth(0.68f).aspectRatio(1f).heightIn(max = 210.dp),
+            modifier = Modifier.fillMaxWidth(0.90f).aspectRatio(1f).heightIn(max = 350.dp),
             shape = RoundedCornerShape(24.dp),
             color = NsscSurfaceHigh
         ) {
             if (track?.largeArt != null) {
                 Image(track.largeArt!!.asImageBitmap(), contentDescription = "Album artwork",
-                    modifier = Modifier.fillMaxSize())
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                    filterQuality = androidx.compose.ui.graphics.FilterQuality.High)
             } else {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(Icons.Rounded.Album, null, tint = Color(0xFF59616E),
@@ -356,7 +362,8 @@ private fun NowPlayingScreen(
         Spacer(Modifier.height(6.dp))
         Column(
             Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),
-            horizontalAlignment = Alignment.CenterHorizontally
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Bottom
         ) {
         Row(
             Modifier.fillMaxWidth().padding(top = 4.dp),
@@ -678,7 +685,8 @@ private fun BluetoothScreen(
     state: PlayerUiState,
     onScan: () -> Unit,
     onConnect: (String) -> Unit,
-    onDisconnect: () -> Unit
+    onDisconnect: () -> Unit,
+    onSelectSscMode: (String) -> Unit
 ) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
         .padding(horizontal = 20.dp, vertical = 8.dp)) {
@@ -695,9 +703,6 @@ private fun BluetoothScreen(
             if (state.absoluteVolumeActive) "Absolute volume connected · earbud and phone volume stay synchronised"
             else "Volume is controlled by your earbuds or phone",
             state.connectionStatus.contains("connected", true) || state.sscReady)
-        StatusCard("SSC audio transport", if (state.sscReady) "SSC stream ready" else "Not streaming",
-            if (state.sscReady) "A2DP media transport negotiated" else "Connect headphones to negotiate SSC",
-            state.sscReady)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Button(onClick = onScan, modifier = Modifier.weight(1f),
                 enabled = state.adapterReady && state.btstackReady,
@@ -757,6 +762,37 @@ private fun BluetoothScreen(
         PairingStep("3", "Tap Pair & connect next to your Buds. Once connected, the Buds4 Pro should show two blue flashes.")
         PairingStep("4", "Enjoy Samsung Seamless Codec (SSC) audio!")
         Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(20.dp))
+        HorizontalDivider(color = NsscSurfaceHigh)
+        Spacer(Modifier.height(16.dp))
+        Text("OUTPUT CONFIGURATION", color = NsscAccent, fontSize = 11.sp,
+            fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
+        Text("Choose the SSC format NSSC advertises to your headphones.",
+            color = NsscMuted, fontSize = 12.sp,
+            modifier = Modifier.padding(top = 4.dp, bottom = 8.dp))
+        var codecMenu by remember { mutableStateOf(false) }
+        Text("SSC codec mode", color = NsscAccent, fontSize = 11.sp,
+            fontWeight = FontWeight.Bold, letterSpacing = 1.sp,
+            modifier = Modifier.padding(top = 8.dp, bottom = 6.dp))
+        Box {
+            OutlinedButton(onClick = { codecMenu = true }, modifier = Modifier.fillMaxWidth()) {
+                Text(state.sscModeName)
+            }
+            DropdownMenu(expanded = codecMenu, onDismissRequest = { codecMenu = false }) {
+                listOf("44.1 kHz SSC / 16-bit", "48 kHz SSC / 16-bit",
+                    "48 kHz HiFi / 24-bit", "96 kHz UHQ / 24-bit").forEach { mode ->
+                    DropdownMenuItem(text = { Text(mode) }, onClick = {
+                        codecMenu = false
+                        onSelectSscMode(mode)
+                    })
+                }
+            }
+        }
+        Text("Selection applies to the next connection or stream restart.", color = NsscMuted,
+            fontSize = 11.sp, modifier = Modifier.padding(bottom = 10.dp))
+        StatusCard("SSC audio transport", if (state.sscReady) "SSC stream ready" else "Not streaming",
+            if (state.sscReady) "A2DP media transport negotiated" else "Connect headphones to negotiate SSC",
+            state.sscReady)
         Text("Keep your Buds nearby and in pairing mode while scanning. The USB adapter and BTstack host must both be ready before pairing.",
             color = NsscMuted, fontSize = 12.sp)
     }

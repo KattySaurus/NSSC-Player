@@ -31,11 +31,11 @@ android {
         val tagVersion = System.getenv("GITHUB_REF_NAME")
             ?.takeIf { System.getenv("GITHUB_REF_TYPE") == "tag" && Regex("""v\d+\.\d+\.\d+""").matches(it) }
             ?.removePrefix("v")
-        versionCode = if (ciRun != null) 100000 + ciRun else 800
+        versionCode = if (ciRun != null) 100000 + ciRun else 1500
         versionName = when {
             tagVersion != null -> tagVersion
-            ciRun != null -> "0.8.0-dev.$ciRun"
-            else -> "0.8.0"
+            ciRun != null -> "1.5.0-dev.$ciRun"
+            else -> "1.5.0"
         }
         ndk {
             abiFilters += listOf("arm64-v8a")

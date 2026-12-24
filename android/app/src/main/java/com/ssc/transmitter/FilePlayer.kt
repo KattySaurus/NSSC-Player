@@ -32,6 +32,9 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
         // Prime with enough PCM to absorb background scheduling and storage stalls.
         // Reads now block until data or a terminal state; a 200 ms deadline caused false underruns.
         private const val STARTUP_BUFFER_MS = 750L
+        // After a genuine UHQ ring underrun, rebuild a useful safety margin before
+        // restarting the media clock instead of resuming on a single 9 ms frame.
+        private const val RECOVERY_BUFFER_MS = 250L
         private const val WAIT_LOG_INTERVAL_MS = 5_000L
         private const val MAX_PCM_STALL_MS = 15_000L
     }
@@ -43,6 +46,10 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
     @Volatile var replayGainDb = 0f
     /** Standalone PEQ stage, applied after PCM leaves the decode ring. */
     @Volatile var peqProcessor: PeqProcessor? = null
+    /** Optional low-cost stereo DSP stage; null is bit-transparent bypass. */
+    @Volatile var dspProcessor: AudioDspProcessor? = null
+    /** Optional binaural HRTF virtual-speaker stage; null is exact bypass. */
+    @Volatile var hrtfProcessor: HrtfProcessor? = null
     @Volatile var looping = true
     /** Routed into persistent playback diagnostics by SscApp. */
     @Volatile var onDiagnostic: ((String) -> Unit)? = null
@@ -86,11 +93,13 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
     private var ringRead = 0
     private var ringCount = 0
     private var ringPrimed = false
+    private var ringEverPrimed = false
     private val ringLock = Object()
     @Volatile var pcmSamplesWritten: Long = 0
         private set
     @Volatile var pcmSamplesRead: Long = 0
         private set
+    @Volatile private var lastPcmWriteNs: Long = 0L
 
     @Volatile private var positionBaseMs: Long = 0L
     val positionMs: Long
@@ -251,6 +260,7 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
         targetRate = targetRateHz
         peqProcessor?.setSampleRate(targetRateHz)
         peqProcessor?.reset()
+        dspProcessor?.reset()
         fileName = queryName(uri)
         eof = false
         naturalEof = false
@@ -305,15 +315,17 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
             intRing = if (directInt32) IntArray(ringSamples) else IntArray(0)
             ringWrite = 0; ringRead = 0; ringCount = 0
             ringPrimed = false
+            ringEverPrimed = false
             pcmSamplesWritten = 0
             pcmSamplesRead = 0
+            lastPcmWriteNs = System.nanoTime()
             extractor = null
             ex.release()
             running = true
             val initialSkip = (positionBaseMs * sampleRate / 1000L).coerceAtLeast(0L)
             diagnostic("Using bundled libFLAC decoder: $fileName, mime=$mime, STREAMINFO=${flacBits}-bit, source=$sampleRate Hz/$channels channels, seek=${positionBaseMs}ms, path=${if (directInt32) "direct signed-24" else if (flac24Bit) "SoXR -> signed-24 staging" else "libFLAC integer -> float/resampler"}, SSC input=${if (targetRateHz == 96000) "24-bit UHQ" else "24-to-16-bit HiFi"}")
             decodeThread = Thread({
-                try { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO) }
+                try { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_AUDIO) }
                 catch (_: Exception) {}
                 decodeFlacLoop(uri, initialSkip)
             }, "flac-decode").apply {
@@ -362,8 +374,10 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
         intRing = IntArray(0)
         ringWrite = 0; ringRead = 0; ringCount = 0
         ringPrimed = false
+        ringEverPrimed = false
         pcmSamplesWritten = 0
         pcmSamplesRead = 0
+        lastPcmWriteNs = System.nanoTime()
 
         extractor = ex
         codec = cd
@@ -663,6 +677,7 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
                 ringCount += count
                 offset += count
                 pcmSamplesWritten += count.toLong()
+                lastPcmWriteNs = System.nanoTime()
                 ringLock.notifyAll()
             }
         }
@@ -690,6 +705,7 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
                 ringCount += count
                 offset += count
                 pcmSamplesWritten += count.toLong()
+                lastPcmWriteNs = System.nanoTime()
                 ringLock.notifyAll()
             }
         }
@@ -746,8 +762,16 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
                 if (waitedMs >= WAIT_LOG_INTERVAL_MS &&
                     now - lastWaitLogNs >= WAIT_LOG_INTERVAL_MS * 1_000_000L) {
                     lastWaitLogNs = now
+                    val worker = decodeThread
+                    val writeAgeMs = if (lastPcmWriteNs == 0L) -1L
+                        else (now - lastPcmWriteNs) / 1_000_000L
                     diagnostic("Waiting for decoder PCM: fill=" + (ringCount * 100 / ring.size) +
-                        "% eof=" + eof + " running=" + running)
+                        "% eof=" + eof + " running=" + running +
+                        " worker=" + (worker?.name ?: "none") +
+                        " workerAlive=" + (worker?.isAlive ?: false) +
+                        " workerState=" + (worker?.state ?: "none") +
+                        " lastPCMWriteAge=" + writeAgeMs + "ms" +
+                        " written=" + pcmSamplesWritten + " read=" + pcmSamplesRead)
                 }
                 if (waitedMs >= MAX_PCM_STALL_MS && !decoderStallNotified) {
                     decoderStallNotified = true
@@ -786,6 +810,7 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
             // ReplayGain is track-level preamp: apply it before the PEQ cascade
             // and master volume, matching the conventional processing order.
             applyReplayGain(dst)
+            processSpatialDsp(dst)
             val processor = peqProcessor
             if (processor != null) processor.process(dst, volumePercent, targetRate)
             else applyPcmVolume(dst, volumePercent)
@@ -793,11 +818,22 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
         return delivered
     }
 
+    private fun processSpatialDsp(samples: FloatArray) {
+        val attenuationDb = (dspProcessor?.requiredPregainDb ?: 0f) +
+            (hrtfProcessor?.requiredPregainDb ?: 0f) + replayGainDb.coerceAtLeast(0f)
+        if (attenuationDb > 0f) {
+            val gain = Math.pow(10.0, -attenuationDb.toDouble() / 20.0).toFloat()
+            for (i in samples.indices) samples[i] *= gain
+        }
+        dspProcessor?.process(samples, targetRate)
+        hrtfProcessor?.process(samples, targetRate)
+    }
+
     private fun applyReplayGain(samples: FloatArray) {
         val db = replayGainDb
         if (!db.isFinite() || kotlin.math.abs(db) < 0.001f) return
         val gain = Math.pow(10.0, db.toDouble() / 20.0).toFloat()
-        for (i in samples.indices) samples[i] = (samples[i] * gain).coerceIn(-1f, 1f)
+        for (i in samples.indices) samples[i] *= gain
     }
 
     private fun applyPcmVolume(samples: FloatArray, percent: Int) {
@@ -825,8 +861,9 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
         var notifyFinished = false
         var decoderStallMessage: String? = null
         synchronized(ringLock) {
+            val initialOrRecoveryMs = if (ringEverPrimed) RECOVERY_BUFFER_MS else STARTUP_BUFFER_MS
             val primeSamples = minOf(intRing.size,
-                (targetRate.toLong() * 2L * STARTUP_BUFFER_MS / 1_000L).toInt())
+                (targetRate.toLong() * 2L * initialOrRecoveryMs / 1_000L).toInt())
             var fullFrameReady = false
             var waitingSinceNs = 0L
             var lastWaitLogNs = 0L
@@ -846,10 +883,15 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
                     ringCount = 0; pcmSamplesRead += available.toLong(); ringLock.notifyAll()
                     delivered = available > 0; break
                 }
+                if (ringPrimed && ringCount < dst.size && !terminal) {
+                    ringPrimed = false
+                    diagnostic("Signed-24 PCM underrun; rebuffering to ${if (ringEverPrimed) RECOVERY_BUFFER_MS else STARTUP_BUFFER_MS} ms")
+                }
                 val required = if (ringPrimed || terminal) dst.size else primeSamples
                 if (ringCount >= required) {
                     if (!ringPrimed) {
                         ringPrimed = true
+                        ringEverPrimed = true
                         diagnostic("Signed-24 PCM ring primed: " +
                             (ringCount * 100 / intRing.size) + "% buffered")
                     }
@@ -894,8 +936,15 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
             if (replayGain.isFinite() && kotlin.math.abs(replayGain) >= 0.001f) {
                 val gain = Math.pow(10.0, replayGain.toDouble() / 20.0)
                 for (i in dst.indices) {
-                    dst[i] = (dst[i] * gain).toLong().coerceIn(-8388608L, 8388607L).toInt()
+                    dst[i] = (dst[i] * gain).toLong().coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()
                 }
+            }
+            val dsp = dspProcessor
+            val hrtf = hrtfProcessor
+            if (dsp != null || hrtf != null) {
+                for (i in dst.indices) intConversionScratch[i] = dst[i] / 8388608.0f
+                processSpatialDsp(intConversionScratch)
+                for (i in dst.indices) dst[i] = Math.round(intConversionScratch[i] * 8388608.0f).coerceIn(-8388608, 8388607)
             }
             val processor = peqProcessor
             if (processor != null) processor.processInt24(dst, volumePercent, targetRate)

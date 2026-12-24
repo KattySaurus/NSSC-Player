@@ -18,6 +18,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import kotlin.math.roundToInt
 import kotlin.random.Random
 import java.util.concurrent.Executors
@@ -101,10 +103,13 @@ class PlayerActivity : AppCompatActivity() {
             when (operation) {
                 0x41 -> setVolume(volumePercent + 5)
                 0x42 -> setVolume(volumePercent - 5)
+                // AVRCP PLAY and PAUSE are separate commands, not toggles.
+                // Idempotence prevents duplicate press reports reversing the action.
                 0x44 -> if (!player.isPlaying) togglePlayback()
                 0x45, 0x46 -> if (player.isPlaying) togglePlayback()
                 0x4B -> nextTrack()
                 0x4C -> previousTrack()
+                else -> app.logBus.log("Unhandled AVRCP passthrough operation 0x%02X".format(operation))
             }
         }
     }
@@ -166,8 +171,32 @@ class PlayerActivity : AppCompatActivity() {
         }
     }
 
+    private fun hideSystemNavigationBar() {
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            hide(WindowInsetsCompat.Type.navigationBars())
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        hideSystemNavigationBar()
+        val savedConfig = prefs.getInt("sscModeConfig", -1)
+        a2dp.mode = when (savedConfig) {
+            A2dpSource.MODE_44.configByte -> A2dpSource.MODE_44
+            A2dpSource.MODE_48.configByte -> A2dpSource.MODE_48
+            A2dpSource.MODE_HIFI48.configByte -> A2dpSource.MODE_HIFI48
+            A2dpSource.MODE_UHQ96.configByte -> A2dpSource.MODE_UHQ96
+            else -> when (prefs.getString("sscModeName", null)) {
+                A2dpSource.MODE_44.name -> A2dpSource.MODE_44
+                A2dpSource.MODE_48.name -> A2dpSource.MODE_48
+                A2dpSource.MODE_HIFI48.name -> A2dpSource.MODE_HIFI48
+                else -> A2dpSource.MODE_UHQ96
+            }
+        }
+        val savedBitrate = prefs.getInt("sscBitrate_${a2dp.mode.configByte}", a2dp.mode.defaultBitrate)
+        a2dp.bitrate = a2dp.mode.bitrates.firstOrNull { it == savedBitrate } ?: a2dp.mode.defaultBitrate
+        prefs.edit().putInt("sscModeConfig", a2dp.mode.configByte).apply()
         volumePercent = prefs.getInt("volumePercent", 100).coerceIn(0, 100)
         replayGainEnabled = prefs.getBoolean("replayGainEnabled", true)
         player.volumePercent = volumePercent
@@ -216,6 +245,7 @@ class PlayerActivity : AppCompatActivity() {
                     onMoveQueuedTrack = ::moveQueuedTrack,
                     onScanBluetooth = ::scanBluetooth,
                     onConnectBluetooth = ::connectBluetooth,
+                    onSelectSscMode = ::selectSscMode,
                     onDisconnectBluetooth = {
                         try { app.btstack.disconnect() }
                         catch (t: Throwable) { app.logBus.log("Disconnect failed: ${t.message}") }
@@ -223,7 +253,7 @@ class PlayerActivity : AppCompatActivity() {
                         refreshUi()
                     },
                     onEqualizer = {
-                        startActivity(Intent(this, PeqActivity::class.java))
+                        startActivity(Intent(this, AudioDspActivity::class.java))
                     },
                     onSettings = {
                         startActivity(Intent(this, SettingsActivity::class.java))
@@ -249,6 +279,7 @@ class PlayerActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        hideSystemNavigationBar()
         val savedReplayGain = prefs.getBoolean("replayGainEnabled", true)
         if (savedReplayGain != replayGainEnabled) setReplayGainEnabled(savedReplayGain)
         app.logBus.addStatusListener(statusListener)
@@ -301,8 +332,35 @@ class PlayerActivity : AppCompatActivity() {
             discoveredDevices = app.btstackFound.toList(),
             bluetoothFlowStatus = app.bluetoothFlowStatus,
             scanningBluetooth = app.bluetoothScanActive,
-            sscReady = app.btstackActive && app.btstack.sscReady
+            sscReady = app.btstackActive && app.btstack.sscReady,
+            sscModeName = a2dp.mode.name
         )
+    }
+
+    private fun selectSscMode(name: String) {
+        val mode = when (name) {
+            A2dpSource.MODE_44.name -> A2dpSource.MODE_44
+            A2dpSource.MODE_48.name -> A2dpSource.MODE_48
+            A2dpSource.MODE_HIFI48.name -> A2dpSource.MODE_HIFI48
+            A2dpSource.MODE_UHQ96.name -> A2dpSource.MODE_UHQ96
+            else -> return
+        }
+        if (player.isPlaying || player.hasPendingPcm) {
+            Toast.makeText(this, "Stop playback before changing the SSC output mode", Toast.LENGTH_LONG).show()
+            refreshUi()
+            return
+        }
+        val savedBitrate = prefs.getInt("sscBitrate_${mode.configByte}", mode.defaultBitrate)
+        val bitrate = mode.bitrates.firstOrNull { it == savedBitrate } ?: mode.defaultBitrate
+        a2dp.mode = mode
+        a2dp.bitrate = bitrate
+        prefs.edit()
+            .putString("sscModeName", mode.name)
+            .putInt("sscModeConfig", mode.configByte)
+            .apply()
+        if (app.btstackActive) app.btstack.configureAudio(mode, bitrate) { a2dp.pcmSource }
+        app.logBus.log("SSC mode selected: ${mode.name} @ ${bitrate} bps")
+        refreshUi()
     }
 
     private fun scanBluetooth() {
@@ -566,7 +624,10 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun loadArtwork(track: Track) {
-        if (track.largeArtLoaded) return
+        // A previous metadata read can mark artwork as attempted without
+        // producing a usable player-sized bitmap. Retry whenever the actual
+        // large artwork is still absent, including paused track selections.
+        if (track.largeArt != null) return
         val key = "player:" + track.uri
         if (!pendingArtwork.add(key)) return
         artworkExecutor.execute {
@@ -638,10 +699,37 @@ class PlayerActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * Change the selected track without starting its decoder. Used when the
+     * player is paused so earbud next/previous commands never resume playback.
+     */
+    private fun selectTrackPaused(track: Track) {
+        val format = player.inspect(track.uri)
+        currentTrack = track
+        paused = true
+        pausedPositionMs = 0L
+        player.replayGainDb = if (replayGainEnabled) track.replayGainDb ?: 0f else 0f
+        sourceSpecs = buildString {
+            append(track.name.substringAfterLast('.', "AUDIO").uppercase())
+            append(" · ${format.bitsPerSample}-bit · ${"%.1f".format(format.sampleRate / 1000.0)} kHz")
+            if (replayGainEnabled) track.replayGainDb?.let {
+                append(" · ReplayGain " + "%.1f dB".format(it))
+            }
+        }
+        persistPlaybackSession(0L)
+        PlaybackService.publishTrack(this, track.title, track.artist, track.album,
+            track.durationMs, track.uri.toString(), 0L)
+        PlaybackService.publishState(this, false, 0L)
+        loadArtwork(track)
+        refreshUi()
+    }
+
     private fun nextTrack() {
+        val wasPlaying = player.isPlaying
         val next = playbackQueue.next()
-        if (next != null) playTrack(next)
-        else if (currentTrack != null) {
+        if (next != null) {
+            if (wasPlaying) playTrack(next) else selectTrackPaused(next)
+        } else if (currentTrack != null && wasPlaying) {
             player.close()
             paused = false
             persistPlaybackSession(currentTrack?.durationMs ?: 0L)
@@ -651,13 +739,20 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun previousTrack() {
-        if (player.isPlaying && player.positionMs > 3_000L) {
-            seekTo(0L)
+        val wasPlaying = player.isPlaying
+        val currentPosition = if (wasPlaying) player.positionMs else pausedPositionMs
+        if (currentPosition > 3_000L && currentTrack != null) {
+            if (wasPlaying) seekTo(0L) else selectTrackPaused(currentTrack!!)
             return
         }
         val previous = playbackQueue.previous()
-        if (previous != null) playTrack(previous)
-        else currentTrack?.let { playTrack(it, 0L) }
+        if (previous != null) {
+            if (wasPlaying) playTrack(previous) else selectTrackPaused(previous)
+        } else {
+            currentTrack?.let { track ->
+                if (wasPlaying) playTrack(track, 0L) else selectTrackPaused(track)
+            }
+        }
     }
 
     private fun seekTo(position: Long) {

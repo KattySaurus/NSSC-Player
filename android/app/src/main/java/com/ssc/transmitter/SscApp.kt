@@ -11,11 +11,14 @@ import android.hardware.usb.UsbManager
 import android.util.Log
 import java.io.File
 import java.io.FileOutputStream
+import java.io.BufferedOutputStream
 import java.nio.charset.StandardCharsets
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 
 /** Custom action used for the USB permission PendingIntent broadcast. */
 const val ACTION_USB_PERMISSION = "android.hardware.usb.action.USB_PERMISSION"
@@ -29,27 +32,60 @@ class LogBus {
     private val statusListeners = CopyOnWriteArrayList<(String) -> Unit>()
     private val fmt = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US)
     private val fileLock = Any()
+    private val pendingFileLines = LinkedBlockingQueue<String>(8192)
 
-    /** Append-only across launches: diagnostics are never truncated on restart. */
+    /** Append-only across launches; disk writes are isolated from audio/BT callbacks. */
+    @Volatile
     var file: File? = null
         set(value) { synchronized(fileLock) { field = value } }
+
+    init {
+        Thread({
+            val batch = ArrayList<String>(64)
+            while (!Thread.currentThread().isInterrupted) {
+                try {
+                    val first = pendingFileLines.poll(250, TimeUnit.MILLISECONDS) ?: continue
+                    batch.add(first)
+                    pendingFileLines.drainTo(batch, 63)
+                    val target = synchronized(fileLock) { file }
+                    if (target != null) {
+                        try {
+                            target.parentFile?.mkdirs()
+                            BufferedOutputStream(FileOutputStream(target, true), 32 * 1024).use { stream ->
+                                for (line in batch) {
+                                    stream.write(line.toByteArray(StandardCharsets.UTF_8))
+                                    stream.write(10)
+                                }
+                                // Flush the batch, but never fsync from a real-time caller.
+                                stream.flush()
+                            }
+                        } catch (e: Exception) {
+                            Log.e("Nssc", "Could not persist diagnostic batch", e)
+                        }
+                    }
+                    batch.clear()
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                }
+            }
+        }, "nssc-log-writer").apply {
+            isDaemon = true
+            start()
+        }
+    }
 
     @Volatile
     var lastStatus: String = "starting"
         private set
 
     fun log(msg: String) {
-        val line = "${fmt.format(Date())} $msg"
+        val timestamp = synchronized(fmt) { fmt.format(Date()) }
+        val line = "$timestamp $msg"
         Log.d("Nssc", msg)
-        try {
-            synchronized(fileLock) {
-                val target = file
-                if (target != null) FileOutputStream(target, true).use { stream ->
-                    stream.write((line + "\n").toByteArray(StandardCharsets.UTF_8))
-                    stream.fd.sync()
-                }
-            }
-        } catch (e: Exception) { Log.e("Nssc", "Could not persist diagnostic line", e) }
+        // Non-blocking: diagnostic disk I/O must never stall PCM production or BT.
+        if (!pendingFileLines.offer(line)) {
+            Log.w("Nssc", "Diagnostic file queue full; dropping one persisted line")
+        }
         for (l in logListeners) try { l(line) } catch (_: Exception) {}
     }
 
@@ -88,6 +124,8 @@ class SscApp : Application() {
     val player: FilePlayer by lazy { FilePlayer(this).apply {
         onDiagnostic = { logBus.log("Playback: $it") }
         peqProcessor = PeqStore.loadActiveProcessor(this@SscApp, targetRate)
+        dspProcessor = AudioDspStore.load(this@SscApp, targetRate)
+        hrtfProcessor = HrtfStore.load(this@SscApp, targetRate)
     } }
     val btstackFound = CopyOnWriteArrayList<BtstackBackend.DiscoveredDevice>()
     @Volatile var bluetoothFlowStatus: String = "Waiting for USB Bluetooth adapter"

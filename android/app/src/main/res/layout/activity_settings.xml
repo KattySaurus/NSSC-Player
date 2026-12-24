@@ -200,8 +200,11 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
-                    android:text="Bitrate"
-                    android:textSize="12sp"
+                    android:text="OUTPUT BITRATE"
+                    android:textAllCaps="true"
+                    android:textSize="10sp"
+                    android:textStyle="bold"
+                    android:letterSpacing="0.08"
                     android:textColor="@color/text_secondary" />
 
                 <Spinner
@@ -213,14 +216,18 @@
                     android:id="@+id/setAbrCheck"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="Dynamic bitrate (auto-adjust on instability)" />
+                    android:buttonTint="@color/brand"
+                    android:text="Adaptive bitrate"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="13sp" />
 
                 <TextView
                     android:id="@+id/setCfgLabel"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:textSize="12sp"
-                    android:textColor="@color/section"
+                    android:textSize="11sp"
+                    android:textColor="@color/text_secondary"
+                    android:padding="9dp"
                     android:text="config: -" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>

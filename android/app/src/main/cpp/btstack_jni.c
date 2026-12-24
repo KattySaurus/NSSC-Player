@@ -199,9 +199,18 @@ static void avrcp_target_event_handler(uint8_t packet_type, uint16_t channel, ui
     (void)channel;
     if (packet_type != HCI_EVENT_PACKET || size < 3 || packet[0] != HCI_EVENT_AVRCP_META) return;
     const uint8_t subevent = hci_event_avrcp_meta_get_subevent_code(packet);
-    if (subevent == AVRCP_SUBEVENT_OPERATION && size >= 7) {
-        java_remote_command(avrcp_subevent_operation_get_operation_id(packet),
-                            avrcp_subevent_operation_get_button_pressed(packet));
+    if (subevent == AVRCP_SUBEVENT_CONNECTION_ESTABLISHED) {
+        char line[112];
+        snprintf(line, sizeof(line), "AVRCP target connection established event (packet size=%u)", size);
+        nssc_log(line);
+    } else if (subevent == AVRCP_SUBEVENT_OPERATION && size >= 7) {
+        const uint8_t operation = avrcp_subevent_operation_get_operation_id(packet);
+        const uint8_t pressed = avrcp_subevent_operation_get_button_pressed(packet);
+        char line[96];
+        snprintf(line, sizeof(line), "AVRCP target operation 0x%02X %s",
+                 operation, pressed ? "pressed" : "released");
+        nssc_log(line);
+        java_remote_command(operation, pressed);
     }
 }
 

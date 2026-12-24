@@ -13,6 +13,8 @@ import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
 
@@ -23,6 +25,14 @@ import android.hardware.usb.UsbManager
  * and survive returning to the player.
  */
 class SettingsActivity : AppCompatActivity() {
+    private fun hideSystemNavigationBar() {
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            hide(WindowInsetsCompat.Type.navigationBars())
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        }
+    }
+
+
 
     private val app get() = applicationContext as SscApp
     private val hci get() = app.hci
@@ -57,8 +67,8 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var deviceAdapter: ArrayAdapter<String>
     private lateinit var scanAdapter: ArrayAdapter<String>
     private val prefs by lazy { getSharedPreferences("ssc_transmitter", MODE_PRIVATE) }
-    // Public release supports the two 24-bit SSC modes only.
-    private val codecModes = listOf(A2dpSource.MODE_UHQ96, A2dpSource.MODE_HIFI48)
+    // Keep all four previously validated SSC output profiles available.
+    private val codecModes = listOf(A2dpSource.MODE_44, A2dpSource.MODE_48, A2dpSource.MODE_HIFI48, A2dpSource.MODE_UHQ96)
 
     private val statusListener: (String) -> Unit = { s ->
         runOnUiThread { statusView.text = s; renderPairingHint(s) }
@@ -141,6 +151,7 @@ class SettingsActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        hideSystemNavigationBar()
         setContentView(R.layout.activity_settings)
         // Edge-to-edge (targetSdk 36): keep content above the navigation bar.
         androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(
@@ -153,24 +164,6 @@ class SettingsActivity : AppCompatActivity() {
         }
 
         statusView = findViewById(R.id.setStatus)
-        val replayGainSetting = android.widget.CheckBox(this).apply {
-            text = "Apply ReplayGain"
-            textSize = 14f
-            setTextColor(0xFFF2F3F5.toInt())
-            buttonTintList = android.content.res.ColorStateList(
-                arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-                intArrayOf(0xFFB8F36B.toInt(), 0xFF7D8794.toInt())
-            )
-            isChecked = prefs.getBoolean("replayGainEnabled", true)
-            setOnCheckedChangeListener { _, checked ->
-                prefs.edit().putBoolean("replayGainEnabled", checked).apply()
-                Toast.makeText(this@SettingsActivity,
-                    if (checked) "ReplayGain will be applied when you return to the player"
-                    else "ReplayGain disabled", Toast.LENGTH_SHORT).show()
-            }
-        }
-        val rootActions = findViewById<android.view.View>(R.id.setBtnClose).parent as android.view.ViewGroup
-        rootActions.addView(replayGainSetting, 0)
         statusCard = TextView(this).apply {
             textSize = 11f
             typeface = android.graphics.Typeface.MONOSPACE
@@ -187,53 +180,52 @@ class SettingsActivity : AppCompatActivity() {
         }
         diagnosticsPanel.addView(statusCard)
         val closeBtn = findViewById<android.view.View>(R.id.setBtnClose)
-        (closeBtn.parent as android.view.ViewGroup).addView(
-            android.widget.Button(this, null, 0).apply {
-                text = "Parametric EQ presets"
-                textSize = 12f
-                isAllCaps = false
-                setOnClickListener { startActivity(Intent(this@SettingsActivity, PeqActivity::class.java)) }
-            }, (closeBtn.parent as android.view.ViewGroup).indexOfChild(closeBtn))
-        (closeBtn.parent as android.view.ViewGroup).addView(
-            android.widget.Button(this, null, 0).apply {
-                text = "Check for updates"
-                textSize = 12f
-                isAllCaps = false
-                setOnClickListener { NsscUpdater(this@SettingsActivity).check() }
-            }, (closeBtn.parent as android.view.ViewGroup).indexOfChild(closeBtn))
-        val diagnosticsCopyButton = android.widget.Button(this, null, 0).apply {
-            text = "Copy diagnostics"
-            textSize = 12f
-            isAllCaps = false
-            setOnClickListener { copyDiagnostics() }
-        }
-        diagnosticsPanel.addView(diagnosticsCopyButton)
         val settingsParent = closeBtn.parent as android.view.ViewGroup
-        settingsParent.addView(diagnosticsPanel, settingsParent.indexOfChild(closeBtn))
-        settingsParent.addView(android.widget.Button(this, null, 0).apply {
-            text = "Diagnostics & troubleshooting"
+        // Keep the route back to the player visible even when the settings
+        // content is long and the action buttons require scrolling.
+        settingsParent.removeView(closeBtn)
+        (statusView.parent as android.view.ViewGroup).addView(closeBtn,
+            android.widget.LinearLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { marginStart = dp(8) })
+        (closeBtn as? Button)?.apply {
+            text = "← Player"
             textSize = 12f
             isAllCaps = false
-            setOnClickListener {
-                diagnosticsPanel.visibility =
-                    if (diagnosticsPanel.visibility == android.view.View.VISIBLE)
-                        android.view.View.GONE else android.view.View.VISIBLE
-            }
+            minWidth = 0
+            setPadding(dp(10), paddingTop, dp(10), paddingBottom)
+        }
+        settingsParent.addView(settingsActionButton("ReplayGain settings") {
+            startActivity(Intent(this@SettingsActivity, ReplayGainActivity::class.java))
         }, settingsParent.indexOfChild(closeBtn))
-        (closeBtn.parent as android.view.ViewGroup).addView(
-            android.widget.Button(this, null, 0).apply {
-                text = "Send feedback"
-                textSize = 12f
-                isAllCaps = false
-                setOnClickListener {
-                    val issuesUrl = "https://github.com/KattySaurus/NSSC-Player/issues"
-                    try {
-                        startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(issuesUrl)))
-                    } catch (e: android.content.ActivityNotFoundException) {
-                        Toast.makeText(this@SettingsActivity, "No browser is available to open the feedback page.", Toast.LENGTH_LONG).show()
-                    }
-                }
-            })
+        settingsParent.addView(settingsActionButton("Audio effects & spatial") {
+            startActivity(Intent(this@SettingsActivity, AudioDspActivity::class.java))
+        }, settingsParent.indexOfChild(closeBtn))
+        settingsParent.addView(settingsActionButton("Parametric EQ presets") {
+            startActivity(Intent(this@SettingsActivity, PeqActivity::class.java))
+        }, settingsParent.indexOfChild(closeBtn))
+        settingsParent.addView(settingsActionButton("Check for updates") {
+            NsscUpdater(this@SettingsActivity).check()
+        }, settingsParent.indexOfChild(closeBtn))
+
+        val diagnosticsCopyButton = settingsActionButton("Copy diagnostics") { copyDiagnostics() }
+        diagnosticsPanel.addView(diagnosticsCopyButton)
+        settingsParent.addView(diagnosticsPanel, settingsParent.indexOfChild(closeBtn))
+        settingsParent.addView(settingsActionButton("Diagnostics & troubleshooting") {
+            diagnosticsPanel.visibility =
+                if (diagnosticsPanel.visibility == android.view.View.VISIBLE)
+                    android.view.View.GONE else android.view.View.VISIBLE
+        }, settingsParent.indexOfChild(closeBtn))
+        settingsParent.addView(settingsActionButton("Send feedback") {
+            val issuesUrl = "https://github.com/KattySaurus/NSSC-Player/issues"
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(issuesUrl)))
+            } catch (e: android.content.ActivityNotFoundException) {
+                Toast.makeText(this@SettingsActivity, "No browser is available to open the feedback page.", Toast.LENGTH_LONG).show()
+            }
+        })
+
         deviceList = findViewById(R.id.setDeviceList)
         scanList = findViewById(R.id.setScanList)
         scanButton = findViewById(R.id.setBtnScan)
@@ -284,11 +276,11 @@ class SettingsActivity : AppCompatActivity() {
             }
         }
 
-        // Restore only a supported 24-bit mode. Older Standard SSC selections
-        // are migrated to UHQ rather than being mapped to the wrong mode by index.
-        val savedConfig = prefs.getInt("sscModeConfig", -1)
+        // Restore the exact mode by its stable config byte, then restore that
+        // mode's bitrate independently. Never use a spinner index across modes.
+        val savedConfig = prefs.getInt("sscModeConfig", A2dpSource.MODE_UHQ96.configByte)
         val savedMode = codecModes.indexOfFirst { it.configByte == savedConfig }
-            .takeIf { it >= 0 } ?: 0
+            .takeIf { it >= 0 } ?: codecModes.indexOf(A2dpSource.MODE_UHQ96)
         applyCodecSelection(savedMode, persist = false)
 
         // Dynamic (adaptive) bitrate toggle
@@ -358,6 +350,7 @@ class SettingsActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        hideSystemNavigationBar()
         app.logBus.addStatusListener(statusListener)
         statusHandler.post(statusTick)
         refreshDevices()
@@ -503,11 +496,13 @@ class SettingsActivity : AppCompatActivity() {
             renderCodecModes(codecModes.indexOfFirst { it.configByte == a2dp.mode.configByte }.coerceAtLeast(0))
             return
         }
-        if (persist) prefs.edit().putInt("sscModeConfig", mode.configByte).putInt("modeIdx", idx).apply()
+        val savedBitrate = prefs.getInt("sscBitrate_${mode.configByte}", mode.defaultBitrate)
+        val restoredBitrate = mode.bitrates.firstOrNull { it == savedBitrate } ?: mode.defaultBitrate
+        if (persist) prefs.edit().putInt("sscModeConfig", mode.configByte).apply()
         a2dp.mode = mode
-        a2dp.bitrate = mode.defaultBitrate
+        a2dp.bitrate = restoredBitrate
         renderCodecModes(idx)
-        updateBitrateSpinner(mode)
+        updateBitrateSpinner(mode, restoredBitrate)
         if (app.btstackActive) {
             app.btstack.configureAudio(mode, mode.defaultBitrate) { a2dp.pcmSource }
         } else if (a2dp.connectedAddress != null) {
@@ -576,23 +571,47 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
+    private fun settingsActionButton(label: String, onClick: () -> Unit) =
+        com.google.android.material.button.MaterialButton(this).apply {
+            text = label
+            textSize = 13f
+            isAllCaps = false
+            cornerRadius = dp(13)
+            insetTop = dp(2)
+            insetBottom = dp(2)
+            setTextColor(0xFFE9EDF2.toInt())
+            backgroundTintList = android.content.res.ColorStateList.valueOf(0xFF252B34.toInt())
+            strokeWidth = dp(1)
+            strokeColor = android.content.res.ColorStateList.valueOf(0xFF39424E.toInt())
+            setOnClickListener { onClick() }
+            layoutParams = android.view.ViewGroup.MarginLayoutParams(
+                android.view.ViewGroup.LayoutParams.MATCH_PARENT, dp(48)).apply {
+                bottomMargin = dp(7)
+            }
+        }
+
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
-    private fun updateBitrateSpinner(m: A2dpSource.Mode) {
+    private fun updateBitrateSpinner(m: A2dpSource.Mode, selectedBitrate: Int = a2dp.bitrate) {
         val names = m.bitrates.map { "%d kbps".format(it / 1000) }
-        bitrateSpinner.adapter = ArrayAdapter(this,
-            android.R.layout.simple_spinner_item, names).apply {
+        bitrateSpinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, names).apply {
             setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
         }
-        val defIdx = m.bitrates.indexOfFirst { it == m.defaultBitrate }
-        if (defIdx >= 0) bitrateSpinner.setSelection(defIdx)
+        val selectedIndex = m.bitrates.indexOf(selectedBitrate).takeIf { it >= 0 }
+            ?: m.bitrates.indexOf(m.defaultBitrate).coerceAtLeast(0)
+        bitrateSpinner.setSelection(selectedIndex, false)
         bitrateSpinner.onItemSelectedListener =
             object : android.widget.AdapterView.OnItemSelectedListener {
                 override fun onItemSelected(p: android.widget.AdapterView<*>?, v: android.view.View?, pos: Int, id: Long) {
                     if (pos !in m.bitrates.indices) return
-                    a2dp.bitrate = m.bitrates[pos]
+                    val chosen = m.bitrates[pos]
+                    if (chosen == a2dp.bitrate) return
+                    a2dp.bitrate = chosen
+                    prefs.edit().putInt("sscBitrate_${m.configByte}", chosen).apply()
                     showCfg(m)
-                    if (app.btstackActive) app.btstack.configureAudio(m, a2dp.bitrate) { a2dp.pcmSource }
+                    app.logBus.log("SSC bitrate selected: ${m.name}, ${chosen / 1000} kbps")
+                    if (app.btstackActive) app.btstack.configureAudio(m, chosen) { a2dp.pcmSource }
+                    else if (a2dp.connectedAddress != null) app.logBus.log("Bitrate changed on legacy backend; reconnect required to renegotiate")
                 }
                 override fun onNothingSelected(p: android.widget.AdapterView<*>?) {}
             }

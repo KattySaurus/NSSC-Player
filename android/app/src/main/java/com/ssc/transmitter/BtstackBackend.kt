@@ -145,7 +145,10 @@ class BtstackBackend(private val context: Context, private val hci: UsbHciManage
 
     @Suppress("unused") fun onNativeLog(message: String) = onLog(message)
     @Suppress("unused") fun onNativeRemoteCommand(operationId: Int, pressed: Boolean) {
-        onRemoteCommand?.invoke(operationId, pressed)
+        onLog("AVRCP passthrough received: op=0x%02X %s".format(operationId, if (pressed) "pressed" else "released"))
+        val handler = onRemoteCommand
+        if (handler != null) handler.invoke(operationId, pressed)
+        else onLog("AVRCP command ignored: no player command handler is attached")
     }
     @Suppress("unused") fun onNativeDevice(address: String, name: String, rssi: Int) = onDevice(DiscoveredDevice(address, name, rssi))
     @Suppress("unused") fun onNativeState(state: String) {
@@ -219,7 +222,7 @@ class BtstackBackend(private val context: Context, private val hci: UsbHciManage
             val generation = audioGeneration.incrementAndGet()
             audioRunning.set(true)
             audioThread = Thread({
-                try { Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO) }
+                try { Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO) }
                 catch (e: Exception) { onLog("SSC audio thread priority unavailable: ${e.message}") }
                 audioLoop(generation)
             }, "btstack-ssc-encoder").apply {
