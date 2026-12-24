@@ -152,7 +152,7 @@ fun NsscPlayerScreen(
             when (state.tab) {
                 PlayerTab.NOW_PLAYING -> NowPlayingScreen(
                     state, onPlayPause, onPrevious, onNext, onSeek, onVolume,
-                    onTabChange, onRemoveQueuedTrack, onMoveQueuedTrack
+                    onRemoveQueuedTrack, onMoveQueuedTrack
                 )
                 PlayerTab.LIBRARY -> LibraryScreen(
                     state, onPickFolder, onRescan, onImportPlaylist, onExportPlaylist,
@@ -226,8 +226,6 @@ private fun NowPlayingScreen(
     onNext: () -> Unit,
     onSeek: (Long) -> Unit,
     onVolume: (Int) -> Unit,
-    onReplayGainChange: (Boolean) -> Unit,
-    onTabChange: (PlayerTab) -> Unit,
     onRemoveQueuedTrack: (Int) -> Unit,
     onMoveQueuedTrack: (Int, Int) -> Unit
 ) {
