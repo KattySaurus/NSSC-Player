@@ -681,11 +681,12 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun previousTrack() {
-        if (player.isPlaying && player.positionMs > 3_000L) {
-            seekTo(0L)
+        val wasPlaying = player.isPlaying
+        val currentPosition = if (wasPlaying) player.positionMs else pausedPositionMs
+        if (currentPosition > 3_000L && currentTrack != null) {
+            if (wasPlaying) seekTo(0L) else selectTrackPaused(currentTrack!!)
             return
         }
-        val wasPlaying = player.isPlaying
         val previous = playbackQueue.previous()
         if (previous != null) {
             if (wasPlaying) playTrack(previous) else selectTrackPaused(previous)
