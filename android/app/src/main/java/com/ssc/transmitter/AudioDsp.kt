@@ -23,12 +23,12 @@ data class AudioDspPreset(
 object AudioDspPresets {
     val all = listOf(
         AudioDspPreset("off", "Off", "Unprocessed stereo; exact DSP bypass.", 0f, 1f, 0f),
-        AudioDspPreset("natural", "Natural", "Gentle crossfeed with a touch of width and warmth.", 0.12f, 1.04f, 0.35f),
-        AudioDspPreset("wide", "Wide", "Expands the stereo image without adding artificial reverb.", 0f, 1.28f, 0f),
-        AudioDspPreset("cinema", "Cinema", "Wider presentation, subtle crossfeed and fuller low end.", 0.20f, 1.18f, 0.75f),
-        AudioDspPreset("gaming", "Gaming", "Slightly widened stereo with no added bass emphasis.", 0.04f, 1.14f, 0f),
-        AudioDspPreset("bass", "Bass Boost", "Adds controlled low-frequency weight.", 0.04f, 1f, 1.6f),
-        AudioDspPreset("crossfeed", "Crossfeed", "Blends a filtered amount of each channel into the other.", 0.28f, 1f, 0f)
+        AudioDspPreset("natural", "Natural", "Subtle crossfeed and restrained stereo width.", 0.10f, 1.02f, 0.5f),
+        AudioDspPreset("wide", "Wide", "Moderate mid/side expansion; mono content remains centred.", 0f, 1.16f, 0f),
+        AudioDspPreset("cinema", "Cinema", "Gentle crossfeed, moderate width and a mild low shelf.", 0.16f, 1.10f, 1.0f),
+        AudioDspPreset("gaming", "Gaming", "Controlled width and low crossfeed to retain positional cues.", 0.025f, 1.08f, 0f),
+        AudioDspPreset("bass", "Bass Boost", "A +6 dB low-shelf with automatic 6 dB headroom.", 0.025f, 1f, 6.0f),
+        AudioDspPreset("crossfeed", "Crossfeed", "Frequency-shaped opposite-channel blend for headphone listening.", 0.22f, 1f, 0f)
     )
     fun find(id: String?): AudioDspPreset = all.firstOrNull { it.id == id } ?: all[0]
 }
@@ -55,7 +55,8 @@ class AudioDspProcessor(preset: AudioDspPreset, sampleRate: Int) {
     private var bassL = 0.0
     private var bassR = 0.0
     private var crossAlpha = coefficient(700.0, this.sampleRate)
-    private var bassAlpha = coefficient(180.0, this.sampleRate)
+    private var bassAlpha = coefficient(120.0, this.sampleRate)
+    val requiredPregainDb: Float get() = maxOf(0f, preset.bass) + maxOf(0f, preset.width - 1f) * 12f
 
     private fun coefficient(cutoff: Double, rate: Int): Double {
         val x = 2.0 * PI * cutoff / rate.coerceAtLeast(8000)
@@ -71,14 +72,15 @@ class AudioDspProcessor(preset: AudioDspPreset, sampleRate: Int) {
         if (rate != sampleRate) {
             sampleRate = rate.coerceAtLeast(8000)
             crossAlpha = coefficient(700.0, sampleRate)
-            bassAlpha = coefficient(180.0, sampleRate)
+            bassAlpha = coefficient(120.0, sampleRate)
             reset()
         }
         val p = preset
         val cross = p.crossfeed.toDouble().coerceIn(0.0, 0.35)
         val width = p.width.toDouble().coerceIn(0.7, 1.4)
-        val bass = p.bass.toDouble().coerceIn(0.0, 2.0)
-        if (cross == 0.0 && width == 1.0 && bass == 0.0) return
+        val bassDb = p.bass.toDouble().coerceIn(0.0, 9.0)
+        val bassBoost = Math.pow(10.0, bassDb / 20.0) - 1.0
+        if (cross == 0.0 && width == 1.0 && bassDb == 0.0) return
         var i = 0
         while (i < samples.size) {
             val j = i + 1
@@ -90,12 +92,12 @@ class AudioDspProcessor(preset: AudioDspPreset, sampleRate: Int) {
             bassR += bassAlpha * (r - bassR)
             val mid = (l + r) * 0.5
             val side = (l - r) * 0.5 * width
-            val shapedL = mid + side + (bassL * bass)
-            val shapedR = mid - side + (bassR * bass)
+            val shapedL = mid + side + bassL * bassBoost
+            val shapedR = mid - side + bassR * bassBoost
             val outL = shapedL + (lowPassR - shapedL) * cross
             val outR = shapedR + (lowPassL - shapedR) * cross
-            samples[i] = (outL / (1.0 + abs(outL) * 0.08)).coerceIn(-1.0, 0.9999999).toFloat()
-            if (j < samples.size) samples[j] = (outR / (1.0 + abs(outR) * 0.08)).coerceIn(-1.0, 0.9999999).toFloat()
+            samples[i] = if (outL.isFinite()) outL.toFloat() else 0f
+            if (j < samples.size) samples[j] = if (outR.isFinite()) outR.toFloat() else 0f
             i += 2
         }
     }
@@ -149,6 +151,7 @@ class HrtfProcessor(angleDegrees: Float, sampleRate: Int) {
     companion object { private const val TAPS = 64 }
 
     private val angle = angleDegrees.coerceIn(10f, 75f)
+    val requiredPregainDb: Float = 3.0f
     @Volatile private var rate = sampleRate.coerceAtLeast(8000)
     private val historyL = FloatArray(TAPS)
     private val historyR = FloatArray(TAPS)
