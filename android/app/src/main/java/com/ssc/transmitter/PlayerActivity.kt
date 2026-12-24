@@ -641,10 +641,37 @@ class PlayerActivity : AppCompatActivity() {
         }
     }
 
+    /**
+     * Change the selected track without starting its decoder. Used when the
+     * player is paused so earbud next/previous commands never resume playback.
+     */
+    private fun selectTrackPaused(track: Track) {
+        val format = player.inspect(track.uri)
+        currentTrack = track
+        paused = true
+        pausedPositionMs = 0L
+        player.replayGainDb = if (replayGainEnabled) track.replayGainDb ?: 0f else 0f
+        sourceSpecs = buildString {
+            append(track.name.substringAfterLast('.', "AUDIO").uppercase())
+            append(" · ${format.bitsPerSample}-bit · ${"%.1f".format(format.sampleRate / 1000.0)} kHz")
+            if (replayGainEnabled) track.replayGainDb?.let {
+                append(" · ReplayGain " + "%.1f dB".format(it))
+            }
+        }
+        persistPlaybackSession(0L)
+        PlaybackService.publishTrack(this, track.title, track.artist, track.album,
+            track.durationMs, track.uri.toString(), 0L)
+        PlaybackService.publishState(this, false, 0L)
+        loadArtwork(track)
+        refreshUi()
+    }
+
     private fun nextTrack() {
+        val wasPlaying = player.isPlaying
         val next = playbackQueue.next()
-        if (next != null) playTrack(next)
-        else if (currentTrack != null) {
+        if (next != null) {
+            if (wasPlaying) playTrack(next) else selectTrackPaused(next)
+        } else if (currentTrack != null && wasPlaying) {
             player.close()
             paused = false
             persistPlaybackSession(currentTrack?.durationMs ?: 0L)
@@ -658,9 +685,15 @@ class PlayerActivity : AppCompatActivity() {
             seekTo(0L)
             return
         }
+        val wasPlaying = player.isPlaying
         val previous = playbackQueue.previous()
-        if (previous != null) playTrack(previous)
-        else currentTrack?.let { playTrack(it, 0L) }
+        if (previous != null) {
+            if (wasPlaying) playTrack(previous) else selectTrackPaused(previous)
+        } else {
+            currentTrack?.let { track ->
+                if (wasPlaying) playTrack(track, 0L) else selectTrackPaused(track)
+            }
+        }
     }
 
     private fun seekTo(position: Long) {
