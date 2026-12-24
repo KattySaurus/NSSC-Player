@@ -227,7 +227,6 @@
                     android:layout_height="wrap_content"
                     android:textSize="11sp"
                     android:textColor="@color/text_secondary"
-                    android:background="@drawable/bg_surface_subtle"
                     android:padding="9dp"
                     android:text="config: -" />
             </LinearLayout>
