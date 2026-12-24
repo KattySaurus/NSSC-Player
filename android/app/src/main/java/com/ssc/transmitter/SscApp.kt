@@ -104,9 +104,38 @@ class SscApp : Application() {
             },
             { state ->
                 btstackStatus = state
-                if (state.contains("scan complete", ignoreCase = true)) {
-                    bluetoothScanActive = false
-                    bluetoothFlowStatus = "Found ${btstackFound.size} device(s) · names may still be resolving"
+                val message = state.lowercase()
+                when {
+                    message.contains("scan complete") -> {
+                        bluetoothScanActive = false
+                        bluetoothFlowStatus = "Found ${btstackFound.size} device(s) · names may still be resolving"
+                    }
+                    message.contains("ssc stream started") ||
+                        message.contains("a2dp media transport ready") -> {
+                        bluetoothFlowStatus = "Connected · SSC audio transport ready"
+                    }
+                    message.contains("a2dp stream stopped") ||
+                        message.contains("stream stopped") -> {
+                        bluetoothFlowStatus = "Connected · audio transport stopped"
+                    }
+                    message.contains("acl connected") ->
+                        bluetoothFlowStatus = "Bluetooth link connected · setting up A2DP"
+                    message.contains("ssc setconfiguration submitted") ->
+                        bluetoothFlowStatus = "Bluetooth connected · negotiating SSC codec"
+                    message.contains("pairing complete") || message == "paired" ->
+                        bluetoothFlowStatus = "Paired · establishing the audio connection"
+                    message.contains("connection failed") ||
+                        message.contains("request rejected") ||
+                        message.contains("mode unsupported") ||
+                        message.contains("endpoint") && message.contains("missing") ||
+                        message.contains("unavailable") ->
+                        bluetoothFlowStatus = "Connection issue · $state"
+                    message.contains("disconnected") ->
+                        bluetoothFlowStatus = "Disconnected · ready to connect"
+                    message == "disconnecting" ->
+                        bluetoothFlowStatus = "Disconnecting…"
+                    message.contains("a2dp connection started") ->
+                        bluetoothFlowStatus = "Bluetooth connection started · waiting for A2DP"
                 }
                 logBus.status("BTstack: $state")
                 logBus.log("BTstack state: $state")
