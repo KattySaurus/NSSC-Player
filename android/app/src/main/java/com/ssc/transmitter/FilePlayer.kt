@@ -804,13 +804,23 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
             // ReplayGain is track-level preamp: apply it before the PEQ cascade
             // and master volume, matching the conventional processing order.
             applyReplayGain(dst)
-            dspProcessor?.process(dst, targetRate)
-            hrtfProcessor?.process(dst, targetRate)
+            processSpatialDsp(dst)
             val processor = peqProcessor
             if (processor != null) processor.process(dst, volumePercent, targetRate)
             else applyPcmVolume(dst, volumePercent)
         }
         return delivered
+    }
+
+    private fun processSpatialDsp(samples: FloatArray) {
+        val attenuationDb = (dspProcessor?.requiredPregainDb ?: 0f) +
+            (hrtfProcessor?.requiredPregainDb ?: 0f)
+        if (attenuationDb > 0f) {
+            val gain = Math.pow(10.0, -attenuationDb.toDouble() / 20.0).toFloat()
+            for (i in samples.indices) samples[i] *= gain
+        }
+        dspProcessor?.process(samples, targetRate)
+        hrtfProcessor?.process(samples, targetRate)
     }
 
     private fun applyReplayGain(samples: FloatArray) {
@@ -921,8 +931,7 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
             val hrtf = hrtfProcessor
             if (dsp != null || hrtf != null) {
                 for (i in dst.indices) intConversionScratch[i] = dst[i] / 8388608.0f
-                dsp?.process(intConversionScratch, targetRate)
-                hrtf?.process(intConversionScratch, targetRate)
+                processSpatialDsp(intConversionScratch)
                 for (i in dst.indices) dst[i] = Math.round(intConversionScratch[i] * 8388608.0f).coerceIn(-8388608, 8388607)
             }
             val processor = peqProcessor
