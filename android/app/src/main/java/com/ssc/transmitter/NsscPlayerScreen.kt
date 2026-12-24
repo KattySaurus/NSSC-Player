@@ -703,29 +703,6 @@ private fun BluetoothScreen(
             if (state.absoluteVolumeActive) "Absolute volume connected · earbud and phone volume stay synchronised"
             else "Volume is controlled by your earbuds or phone",
             state.connectionStatus.contains("connected", true) || state.sscReady)
-        var codecMenu by remember { mutableStateOf(false) }
-        Text("SSC codec mode", color = NsscAccent, fontSize = 11.sp,
-            fontWeight = FontWeight.Bold, letterSpacing = 1.sp,
-            modifier = Modifier.padding(top = 8.dp, bottom = 6.dp))
-        Box {
-            OutlinedButton(onClick = { codecMenu = true }, modifier = Modifier.fillMaxWidth()) {
-                Text(state.sscModeName)
-            }
-            DropdownMenu(expanded = codecMenu, onDismissRequest = { codecMenu = false }) {
-                listOf("44.1 kHz SSC / 16-bit", "48 kHz SSC / 16-bit",
-                    "48 kHz HiFi / 24-bit", "96 kHz UHQ / 24-bit").forEach { mode ->
-                    DropdownMenuItem(text = { Text(mode) }, onClick = {
-                        codecMenu = false
-                        onSelectSscMode(mode)
-                    })
-                }
-            }
-        }
-        Text("Selection applies to the next connection or stream restart.", color = NsscMuted,
-            fontSize = 11.sp, modifier = Modifier.padding(bottom = 10.dp))
-        StatusCard("SSC audio transport", if (state.sscReady) "SSC stream ready" else "Not streaming",
-            if (state.sscReady) "A2DP media transport negotiated" else "Connect headphones to negotiate SSC",
-            state.sscReady)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Button(onClick = onScan, modifier = Modifier.weight(1f),
                 enabled = state.adapterReady && state.btstackReady,
@@ -785,6 +762,37 @@ private fun BluetoothScreen(
         PairingStep("3", "Tap Pair & connect next to your Buds. Once connected, the Buds4 Pro should show two blue flashes.")
         PairingStep("4", "Enjoy Samsung Seamless Codec (SSC) audio!")
         Spacer(Modifier.height(12.dp))
+        Spacer(Modifier.height(20.dp))
+        HorizontalDivider(color = NsscSurfaceHigh)
+        Spacer(Modifier.height(16.dp))
+        Text("OUTPUT CONFIGURATION", color = NsscAccent, fontSize = 11.sp,
+            fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
+        Text("Choose the SSC format NSSC advertises to your headphones.",
+            color = NsscMuted, fontSize = 12.sp,
+            modifier = Modifier.padding(top = 4.dp, bottom = 8.dp))
+        var codecMenu by remember { mutableStateOf(false) }
+        Text("SSC codec mode", color = NsscAccent, fontSize = 11.sp,
+            fontWeight = FontWeight.Bold, letterSpacing = 1.sp,
+            modifier = Modifier.padding(top = 8.dp, bottom = 6.dp))
+        Box {
+            OutlinedButton(onClick = { codecMenu = true }, modifier = Modifier.fillMaxWidth()) {
+                Text(state.sscModeName)
+            }
+            DropdownMenu(expanded = codecMenu, onDismissRequest = { codecMenu = false }) {
+                listOf("44.1 kHz SSC / 16-bit", "48 kHz SSC / 16-bit",
+                    "48 kHz HiFi / 24-bit", "96 kHz UHQ / 24-bit").forEach { mode ->
+                    DropdownMenuItem(text = { Text(mode) }, onClick = {
+                        codecMenu = false
+                        onSelectSscMode(mode)
+                    })
+                }
+            }
+        }
+        Text("Selection applies to the next connection or stream restart.", color = NsscMuted,
+            fontSize = 11.sp, modifier = Modifier.padding(bottom = 10.dp))
+        StatusCard("SSC audio transport", if (state.sscReady) "SSC stream ready" else "Not streaming",
+            if (state.sscReady) "A2DP media transport negotiated" else "Connect headphones to negotiate SSC",
+            state.sscReady)
         Text("Keep your Buds nearby and in pairing mode while scanning. The USB adapter and BTstack host must both be ready before pairing.",
             color = NsscMuted, fontSize = 12.sp)
     }
