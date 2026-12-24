@@ -93,6 +93,7 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
         private set
     @Volatile var pcmSamplesRead: Long = 0
         private set
+    @Volatile private var lastPcmWriteNs: Long = 0L
 
     @Volatile private var positionBaseMs: Long = 0L
     val positionMs: Long
@@ -310,6 +311,7 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
             ringPrimed = false
             pcmSamplesWritten = 0
             pcmSamplesRead = 0
+            lastPcmWriteNs = System.nanoTime()
             extractor = null
             ex.release()
             running = true
@@ -367,6 +369,7 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
         ringPrimed = false
         pcmSamplesWritten = 0
         pcmSamplesRead = 0
+        lastPcmWriteNs = System.nanoTime()
 
         extractor = ex
         codec = cd
@@ -666,6 +669,7 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
                 ringCount += count
                 offset += count
                 pcmSamplesWritten += count.toLong()
+                lastPcmWriteNs = System.nanoTime()
                 ringLock.notifyAll()
             }
         }
@@ -749,8 +753,16 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
                 if (waitedMs >= WAIT_LOG_INTERVAL_MS &&
                     now - lastWaitLogNs >= WAIT_LOG_INTERVAL_MS * 1_000_000L) {
                     lastWaitLogNs = now
+                    val worker = decodeThread
+                    val writeAgeMs = if (lastPcmWriteNs == 0L) -1L
+                        else (now - lastPcmWriteNs) / 1_000_000L
                     diagnostic("Waiting for decoder PCM: fill=" + (ringCount * 100 / ring.size) +
-                        "% eof=" + eof + " running=" + running)
+                        "% eof=" + eof + " running=" + running +
+                        " worker=" + (worker?.name ?: "none") +
+                        " workerAlive=" + (worker?.isAlive ?: false) +
+                        " workerState=" + (worker?.state ?: "none") +
+                        " lastPCMWriteAge=" + writeAgeMs + "ms" +
+                        " written=" + pcmSamplesWritten + " read=" + pcmSamplesRead)
                 }
                 if (waitedMs >= MAX_PCM_STALL_MS && !decoderStallNotified) {
                     decoderStallNotified = true
