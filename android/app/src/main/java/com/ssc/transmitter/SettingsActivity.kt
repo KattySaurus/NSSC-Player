@@ -69,7 +69,6 @@ class SettingsActivity : AppCompatActivity() {
     private val prefs by lazy { getSharedPreferences("ssc_transmitter", MODE_PRIVATE) }
     // Keep all four previously validated SSC output profiles available.
     private val codecModes = listOf(A2dpSource.MODE_44, A2dpSource.MODE_48, A2dpSource.MODE_HIFI48, A2dpSource.MODE_UHQ96)
-    private var bindingBitrateSpinner = false
 
     private val statusListener: (String) -> Unit = { s ->
         runOnUiThread { statusView.text = s; renderPairingHint(s) }
@@ -579,7 +578,6 @@ class SettingsActivity : AppCompatActivity() {
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     private fun updateBitrateSpinner(m: A2dpSource.Mode, selectedBitrate: Int = a2dp.bitrate) {
-        bindingBitrateSpinner = true
         val names = m.bitrates.map { "%d kbps".format(it / 1000) }
         bitrateSpinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, names).apply {
             setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
@@ -592,7 +590,6 @@ class SettingsActivity : AppCompatActivity() {
                 override fun onItemSelected(p: android.widget.AdapterView<*>?, v: android.view.View?, pos: Int, id: Long) {
                     if (pos !in m.bitrates.indices) return
                     val chosen = m.bitrates[pos]
-                    if (bindingBitrateSpinner) { bindingBitrateSpinner = false; return }
                     if (chosen == a2dp.bitrate) return
                     a2dp.bitrate = chosen
                     prefs.edit().putInt("sscBitrate_${m.configByte}", chosen).apply()
@@ -603,7 +600,6 @@ class SettingsActivity : AppCompatActivity() {
                 }
                 override fun onNothingSelected(p: android.widget.AdapterView<*>?) {}
             }
-        bindingBitrateSpinner = false
         showCfg(m)
     }
 
