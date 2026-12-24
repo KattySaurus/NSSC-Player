@@ -125,6 +125,7 @@ class SscApp : Application() {
         onDiagnostic = { logBus.log("Playback: $it") }
         peqProcessor = PeqStore.loadActiveProcessor(this@SscApp, targetRate)
         dspProcessor = AudioDspStore.load(this@SscApp, targetRate)
+        hrtfProcessor = HrtfStore.load(this@SscApp, targetRate)
     } }
     val btstackFound = CopyOnWriteArrayList<BtstackBackend.DiscoveredDevice>()
     @Volatile var bluetoothFlowStatus: String = "Waiting for USB Bluetooth adapter"
