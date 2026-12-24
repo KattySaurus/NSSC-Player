@@ -141,6 +141,11 @@ class PeqActivity : AppCompatActivity() {
         app.player.peqProcessor = PeqStore.loadActiveProcessor(this, app.player.targetRate)
         app.logBus.log("PEQ: ${if (app.player.peqProcessor == null) "disabled" else "active preset '${PeqStore.activeName(this)}'"}")
     }
+
+    override fun onResume() {
+        super.onResume()
+        hideSystemNavigationBar()
+    }
 }
 
 @Composable
@@ -322,11 +327,6 @@ private fun PeqManagerScreen(
             titleContentColor = Color(0xFFF2F3F5),
             textContentColor = Color(0xFF9AA1AD)
         )
-    }
-
-    override fun onResume() {
-        super.onResume()
-        hideSystemNavigationBar()
     }
 
 }
