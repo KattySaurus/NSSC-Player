@@ -250,6 +250,8 @@ class PlayerActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        val savedReplayGain = prefs.getBoolean("replayGainEnabled", true)
+        if (savedReplayGain != replayGainEnabled) setReplayGainEnabled(savedReplayGain)
         app.logBus.addStatusListener(statusListener)
         handler.removeCallbacks(progressTask)
         handler.post(progressTask)
