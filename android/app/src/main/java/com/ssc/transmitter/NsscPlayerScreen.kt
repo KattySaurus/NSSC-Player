@@ -186,23 +186,35 @@ private fun TopBar(state: PlayerUiState, onEqualizer: () -> Unit, onSettings: ()
         IconButton(onClick = onEqualizer) {
             Icon(Icons.Rounded.Equalizer, contentDescription = "Equalizer", tint = NsscAccent)
         }
-        var timerMenu by remember { mutableStateOf(false) }
-        Box {
-            IconButton(onClick = { timerMenu = true }) {
-                Icon(Icons.Rounded.Bedtime, contentDescription = "Sleep timer", tint = NsscMuted)
-            }
-            DropdownMenu(expanded = timerMenu, onDismissRequest = { timerMenu = false }) {
-                listOf(15, 30, 45, 60, 90).forEach { minutes ->
-                    DropdownMenuItem(text = { Text("$minutes minutes") }, onClick = {
-                        timerMenu = false
-                        onSleepTimer(minutes)
-                    })
+        var timerDialog by remember { mutableStateOf(false) }
+        var timerMinutes by remember { mutableFloatStateOf(30f) }
+        IconButton(onClick = { timerDialog = true }) {
+            Icon(Icons.Rounded.Bedtime, contentDescription = "Sleep timer", tint = NsscMuted)
+        }
+        if (timerDialog) {
+            AlertDialog(
+                onDismissRequest = { timerDialog = false },
+                title = { Text("Sleep timer") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("${timerMinutes.toInt()} minutes", color = NsscAccent, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                        Slider(value = timerMinutes, onValueChange = { timerMinutes = it }, valueRange = 1f..240f, steps = 238)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("1 min", color = NsscMuted, fontSize = 11.sp)
+                            Text("4 hours", color = NsscMuted, fontSize = 11.sp)
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { timerDialog = false; onSleepTimer(timerMinutes.toInt().coerceIn(1, 240)) }) { Text("Start timer") }
+                },
+                dismissButton = {
+                    Row {
+                        TextButton(onClick = { timerDialog = false; onSleepTimer(0) }) { Text("Cancel timer") }
+                        TextButton(onClick = { timerDialog = false }) { Text("Close") }
+                    }
                 }
-                DropdownMenuItem(text = { Text("Cancel timer") }, onClick = {
-                    timerMenu = false
-                    onSleepTimer(0)
-                })
-            }
+            )
         }
         IconButton(onClick = onSettings) {
             Icon(Icons.Rounded.Settings, contentDescription = "Settings", tint = NsscMuted)
