@@ -153,22 +153,6 @@ class SettingsActivity : AppCompatActivity() {
         }
 
         statusView = findViewById(R.id.setStatus)
-        val replayGainSetting = android.widget.CheckBox(this).apply {
-            text = "Apply ReplayGain"
-            textSize = 14f
-            setTextColor(0xFFF2F3F5.toInt())
-            buttonTintList = android.content.res.ColorStateList(
-                arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-                intArrayOf(0xFFB8F36B.toInt(), 0xFF7D8794.toInt())
-            )
-            isChecked = prefs.getBoolean("replayGainEnabled", true)
-            setOnCheckedChangeListener { _, checked ->
-                prefs.edit().putBoolean("replayGainEnabled", checked).apply()
-                Toast.makeText(this@SettingsActivity,
-                    if (checked) "ReplayGain will be applied when you return to the player"
-                    else "ReplayGain disabled", Toast.LENGTH_SHORT).show()
-            }
-        }
         val rootActions = findViewById<android.view.View>(R.id.setBtnClose).parent as android.view.ViewGroup
         rootActions.addView(replayGainSetting, 0)
         statusCard = TextView(this).apply {
@@ -187,6 +171,13 @@ class SettingsActivity : AppCompatActivity() {
         }
         diagnosticsPanel.addView(statusCard)
         val closeBtn = findViewById<android.view.View>(R.id.setBtnClose)
+        (closeBtn.parent as android.view.ViewGroup).addView(
+            android.widget.Button(this, null, 0).apply {
+                text = "ReplayGain settings"
+                textSize = 12f
+                isAllCaps = false
+                setOnClickListener { startActivity(Intent(this@SettingsActivity, ReplayGainActivity::class.java)) }
+            }, (closeBtn.parent as android.view.ViewGroup).indexOfChild(closeBtn))
         (closeBtn.parent as android.view.ViewGroup).addView(
             android.widget.Button(this, null, 0).apply {
                 text = "Audio effects & spatial"
