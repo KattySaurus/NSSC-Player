@@ -25,6 +25,8 @@ NSSC Player is an Android music player that sends local audio to compatible Sams
 - AVRCP command handling is implemented but remains experimental; earbud playback, track-skip and volume controls are not yet working reliably and are still being developed.
 - Adjustable sleep timer.
 - ReplayGain and standalone parametric equalizer (PEQ) preset import.
+- Optional stereo DSP presets (crossfeed, width and bass shaping).
+- Optional generic HRTF-style binaural virtual-speaker rendering with Studio, Natural, Cinema and Gaming angles; head tracking is not included, and the current renderer is analytical rather than a measured/personalised SOFA dataset.
 
 ### Bluetooth and maintenance
 - External USB Bluetooth HCI adapter discovery and permission handling.
