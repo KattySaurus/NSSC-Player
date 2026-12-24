@@ -189,7 +189,6 @@ class PlayerActivity : AppCompatActivity() {
                     onNext = ::nextTrack,
                     onSeek = ::seekTo,
                     onVolume = ::setVolume,
-                    onReplayGainChange = ::setReplayGainEnabled,
                     onPickFolder = { folderPicker.launch(null) },
                     onRescan = { libraryUri?.let(::scanLibrary) },
                     onImportPlaylist = { importPlaylistPicker.launch(arrayOf("audio/x-mpegurl", "audio/mpegurl", "audio/x-m3u", "text/plain")) },
