@@ -905,7 +905,7 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
             if (dsp != null) {
                 for (i in dst.indices) intConversionScratch[i] = dst[i] / 8388608.0f
                 dsp.process(intConversionScratch, targetRate)
-                for (i in dst.indices) dst[i] = Math.round(intConversionScratch[i] * 8388608.0f).coerceIn(-8388608L, 8388607L).toInt()
+                for (i in dst.indices) dst[i] = Math.round(intConversionScratch[i] * 8388608.0f).coerceIn(-8388608, 8388607)
             }
             val processor = peqProcessor
             if (processor != null) processor.processInt24(dst, volumePercent, targetRate)
