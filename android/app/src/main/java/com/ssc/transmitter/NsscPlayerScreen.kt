@@ -96,7 +96,6 @@ fun NsscPlayerScreen(
     onNext: () -> Unit,
     onSeek: (Long) -> Unit,
     onVolume: (Int) -> Unit,
-    onReplayGainChange: (Boolean) -> Unit,
     onPickFolder: () -> Unit,
     onRescan: () -> Unit,
     onImportPlaylist: () -> Unit,
@@ -152,7 +151,7 @@ fun NsscPlayerScreen(
             TopBar(state, onEqualizer, onSettings, onSleepTimer)
             when (state.tab) {
                 PlayerTab.NOW_PLAYING -> NowPlayingScreen(
-                    state, onPlayPause, onPrevious, onNext, onSeek, onVolume, onReplayGainChange,
+                    state, onPlayPause, onPrevious, onNext, onSeek, onVolume,
                     onTabChange, onRemoveQueuedTrack, onMoveQueuedTrack
                 )
                 PlayerTab.LIBRARY -> LibraryScreen(
@@ -285,7 +284,28 @@ private fun NowPlayingScreen(
                 modifier = Modifier.fillMaxWidth().padding(top = 3.dp),
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
-        Spacer(Modifier.height(4.dp))
+        Row(
+            Modifier.fillMaxWidth().padding(top = 1.dp, bottom = 0.dp),
+            horizontalArrangement = Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Surface(
+                color = NsscSurface,
+                shape = RoundedCornerShape(50),
+                modifier = Modifier.clickable { queueDialogOpen = true }
+            ) {
+                Row(
+                    Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Icon(Icons.Rounded.QueueMusic, contentDescription = "Open queue",
+                        tint = NsscAccent, modifier = Modifier.size(16.dp))
+                    Text(state.queuedTracks.size.toString(), color = NsscText,
+                        fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
         val duration = state.durationMs.coerceAtLeast(0L)
         var seeking by remember { mutableStateOf(false) }
         val seekValue = remember {
@@ -360,31 +380,7 @@ private fun NowPlayingScreen(
                 inactiveTrackColor = NsscSurfaceHigh
             )
         )
-        Row(
-            Modifier.fillMaxWidth().padding(top = 0.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text("REPLAYGAIN", color = NsscMuted, fontSize = 10.sp,
-                fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp,
-                modifier = Modifier.weight(1f))
-            Switch(checked = state.replayGainEnabled, onCheckedChange = onReplayGainChange)
-        }
-        Spacer(Modifier.height(14.dp))
-        OutlinedButton(onClick = { onTabChange(PlayerTab.LIBRARY) },
-            modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
-            Icon(Icons.Rounded.LibraryMusic, null)
-            Spacer(Modifier.width(8.dp))
-            Text("Browse music")
-        }
-        if (state.queuedTracks.isNotEmpty()) {
-            Spacer(Modifier.height(9.dp))
-            OutlinedButton(onClick = { queueDialogOpen = true },
-                modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
-                Icon(Icons.Rounded.QueueMusic, null)
-                Spacer(Modifier.width(8.dp))
-                Text("Queue · ${state.queuedTracks.size}")
-            }
-        }
+
         if (queueDialogOpen) {
             AlertDialog(
                 onDismissRequest = { queueDialogOpen = false },
