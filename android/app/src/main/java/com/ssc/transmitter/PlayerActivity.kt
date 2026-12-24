@@ -173,7 +173,6 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun hideSystemNavigationBar() {
-        WindowCompat.setDecorFitsSystemWindows(window, false)
         WindowInsetsControllerCompat(window, window.decorView).apply {
             hide(WindowInsetsCompat.Type.navigationBars())
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -264,6 +263,7 @@ class PlayerActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        hideSystemNavigationBar()
         hideSystemNavigationBar()
         val savedReplayGain = prefs.getBoolean("replayGainEnabled", true)
         if (savedReplayGain != replayGainEnabled) setReplayGainEnabled(savedReplayGain)
