@@ -73,6 +73,7 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
     @Volatile private var eof = false
     @Volatile private var naturalEof = false
     private var finishNotified = false
+    @Volatile private var decoderStallNotified = false
 
     // Normalized float stereo ring preserves decoder precision for 24-bit SSC modes.
     // Back-pressure the decoder when full; never discard old samples.
