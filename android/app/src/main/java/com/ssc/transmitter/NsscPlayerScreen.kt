@@ -192,24 +192,6 @@ private fun TopBar(state: PlayerUiState, onEqualizer: () -> Unit, onSettings: ()
                 color = NsscMuted, letterSpacing = 0.05.sp, maxLines = 1, softWrap = false,
                 overflow = TextOverflow.Clip)
         }
-        Surface(
-            color = if (state.adapterReady) Color(0xFF20321A) else NsscSurfaceHigh,
-            shape = CircleShape
-        ) {
-            Row(Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Box(Modifier.size(7.dp).clip(CircleShape)
-                    .background(if (state.adapterReady) NsscAccent else NsscMuted))
-                Text(when {
-                    !state.adapterReady -> "USB OFF"
-                    state.sscReady -> "USB · SSC READY"
-                    state.btstackReady -> "USB · BTSTACK READY"
-                    else -> "USB READY"
-                }, fontSize = 9.sp, fontWeight = FontWeight.Bold,
-                    color = if (state.sscReady) NsscAccent else NsscMuted)
-            }
-        }
         IconButton(onClick = onEqualizer) {
             Icon(Icons.Rounded.Equalizer, contentDescription = "Equalizer", tint = NsscAccent)
         }
