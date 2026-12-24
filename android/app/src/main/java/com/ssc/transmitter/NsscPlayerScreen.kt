@@ -122,11 +122,7 @@ fun NsscPlayerScreen(
     Scaffold(
         containerColor = NsscBackground,
         bottomBar = {
-            NavigationBar(
-                modifier = Modifier.height(68.dp),
-                containerColor = NsscSurface, contentColor = NsscText,
-                windowInsets = WindowInsets(0.dp)
-            ) {
+            NavigationBar(containerColor = NsscSurface, contentColor = NsscText) {
                 NavigationBarItem(
                     selected = state.tab == PlayerTab.NOW_PLAYING,
                     onClick = { onTabChange(PlayerTab.NOW_PLAYING) },
