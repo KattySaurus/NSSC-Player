@@ -154,6 +154,15 @@ jobs:
           unzip -Z1 "$APK" | grep -Eq '^lib/arm64-v8a/libsoxr[.]so([.]|$)'
           unzip -Z1 "$APK" | grep -Eq '^lib/arm64-v8a/libbtstack_host[.]so$'
 
+      - name: Upload development APK artifact
+        if: github.ref_type != 'tag'
+        uses: actions/upload-artifact@v4
+        with:
+          name: nssc-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Publish development APK
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
