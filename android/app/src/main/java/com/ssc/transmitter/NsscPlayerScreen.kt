@@ -348,7 +348,8 @@ private fun NowPlayingScreen(
         Spacer(Modifier.height(6.dp))
         Column(
             Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),
-            horizontalAlignment = Alignment.CenterHorizontally
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Bottom
         ) {
         Row(
             Modifier.fillMaxWidth().padding(top = 4.dp),
