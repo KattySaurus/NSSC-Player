@@ -6,6 +6,8 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -25,7 +27,7 @@ class AudioDspActivity : AppCompatActivity() {
             val lime = Color(0xFFB8F36B)
             MaterialTheme(colorScheme = darkColorScheme(primary = lime, background = Color(0xFF0D0F12), surface = Color(0xFF171A20))) {
                 var active by remember { mutableStateOf(initial) }
-                Column(Modifier.fillMaxSize().background(Color(0xFF0D0F12)).padding(18.dp)) {
+                Column(Modifier.fillMaxSize().background(Color(0xFF0D0F12)).verticalScroll(rememberScrollState()).padding(18.dp)) {
                     Text("NSSC AUDIO ENGINE", color = lime, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
                     Text("Audio effects", color = Color(0xFFF2F3F5), fontSize = 27.sp, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(8.dp))
@@ -54,7 +56,6 @@ class AudioDspActivity : AppCompatActivity() {
                             }
                         }
                     }
-                    Spacer(Modifier.weight(1f))
                     Text("Processing runs on decoded PCM before SSC encoding. Head tracking and HRTF convolution are deliberately not included in this first pass.", color = Color(0xFF7D8794), fontSize = 11.sp)
                     TextButton(onClick = { finish() }, modifier = Modifier.align(Alignment.End)) { Text("Done") }
                 }
