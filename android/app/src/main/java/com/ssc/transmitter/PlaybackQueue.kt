@@ -164,6 +164,46 @@ class PlaybackQueue<T>(
             else automatic
     }
 
+    /** Only tracks explicitly added by the user, excluding the automatic playlist/shuffle bag. */
+    @Synchronized fun manualUpcomingSnapshot(): List<T> =
+        if (activeScope == ShuffleScope.OFF) manualQueue.toList()
+        else {
+            val start = (cursor + 1).coerceAtLeast(0)
+            items.subList(start.coerceAtMost(items.size),
+                manualBoundaryIndex.coerceIn(start, items.size)).toList()
+        }
+
+    @Synchronized fun removeManualUpcoming(index: Int): T? {
+        if (index < 0) return null
+        if (activeScope == ShuffleScope.OFF) return manualQueue.getOrNull(index)?.let {
+            manualQueue.removeAt(index)
+        }
+        val start = (cursor + 1).coerceAtLeast(0)
+        val end = manualBoundaryIndex.coerceIn(start, items.size)
+        val actual = start + index
+        if (actual !in start until end) return null
+        manualBoundaryIndex--
+        return items.removeAt(actual)
+    }
+
+    @Synchronized fun moveManualUpcoming(fromIndex: Int, toIndex: Int): Boolean {
+        val manual = manualUpcomingSnapshot().toMutableList()
+        if (fromIndex !in manual.indices || toIndex !in manual.indices) return false
+        val moved = manual.removeAt(fromIndex)
+        manual.add(toIndex, moved)
+        if (activeScope == ShuffleScope.OFF) {
+            manualQueue.clear()
+            manualQueue.addAll(manual)
+        } else {
+            val start = (cursor + 1).coerceAtLeast(0)
+            val end = manualBoundaryIndex.coerceIn(start, items.size)
+            items.subList(start, end).clear()
+            items.addAll(start, manual)
+            manualBoundaryIndex = start + manual.size
+        }
+        return true
+    }
+
     /** Start the first queued item when the queue was built before playback. */
     @Synchronized fun startQueuedIfIdle(): T? {
         if (cursor < 0) {
