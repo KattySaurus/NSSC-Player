@@ -1,6 +1,6 @@
 # SSC project research and NSSC integration
 
-Research snapshot: 2026-12-20
+Research snapshot: 2026-12-20. This document preserves the investigation and hardware-trace state from that date; it is not a live status report. **NSSC Player v1.0.0 now implements all four selectable SSC profiles:** Standard 44.1 kHz/16-bit, Standard 48 kHz/16-bit, HiFi 48 kHz/24-bit and UHQ v2 96 kHz/24-bit. See the repository README and `docs/HARDWARE_COMPAT.md` for current user-facing support and requirements.
 
 ## Objective
 
@@ -79,13 +79,14 @@ The trace also says the selected mode is plain 48 kHz SSC, 229 kbps, config 0x10
 
 BlueCaster's documented capture workflow is a useful model for NSSC's eventual playback verification: retain the AVDTP negotiation and every media packet, then inspect RTP sequence gaps/timestamps, SSC frame headers and frame count, bitrate, and controller ACL-completion counts. BlueCaster can decode captured SSC media to WAV; its documented real-earbud SSC test is Buds2, so it is a packetisation/diagnostic reference rather than independent Buds4 Pro proof. crossc supplies the stronger Buds4 Pro proof (HiFi and UHQ audible), but its public compatibility matrix does not include a downloadable packet-by-packet HCI trace.
 
-## Validation status
+## Validation status at the research snapshot
 
 - Pure Kotlin tests cover SSC capability negotiation, UHQ-disable handling, compatibility fallback and RTP frame grouping.
-- GitHub Actions now runs those tests and assembles the Android debug APK.
-- CI success proves source compilation and the tested policy helpers; it does not prove a Buds4 Pro radio handshake or audible playback.
+- GitHub Actions runs those tests and assembles the Android APK.
+- CI success proves source compilation and the tested policy helpers; it does not independently prove a radio handshake or audible playback.
+- Since this snapshot, NSSC Player v1.0.0 has been released with all four selectable SSC profiles documented above. The trace and test sequence below remain useful historical debugging guidance, not a statement that Standard SSC is disabled or that only UHQ is implemented.
 
-The next hardware run must establish, in order:
+The hardware-validation sequence recorded at the time was:
 
 1. AVDTP Discover response received and parsed.
 2. Buds4 Pro SSC SEP discovered and capability byte read (expected 0x3E).
@@ -94,7 +95,7 @@ The next hardware run must establish, in order:
 5. START accepted and RTP/SSC frames are sent without ACL queue starvation.
 6. Audible playback, followed by a verified UHQ 96 kHz/24-bit source and stream test.
 
-No release should be labelled working until those hardware tests pass.
+That final sentence described the pre-release research state on 2026-12-20. It is retained here as historical context; consult the v1.0.0 README and hardware compatibility document for the current release description.
 
 ## Licensing guardrails
 
