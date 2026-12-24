@@ -697,6 +697,7 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
                 ringCount += count
                 offset += count
                 pcmSamplesWritten += count.toLong()
+                lastPcmWriteNs = System.nanoTime()
                 ringLock.notifyAll()
             }
         }
