@@ -253,6 +253,7 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
         targetRate = targetRateHz
         peqProcessor?.setSampleRate(targetRateHz)
         peqProcessor?.reset()
+        dspProcessor?.reset()
         fileName = queryName(uri)
         eof = false
         naturalEof = false
