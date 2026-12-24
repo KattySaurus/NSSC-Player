@@ -67,8 +67,9 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var deviceAdapter: ArrayAdapter<String>
     private lateinit var scanAdapter: ArrayAdapter<String>
     private val prefs by lazy { getSharedPreferences("ssc_transmitter", MODE_PRIVATE) }
-    // Public release supports the two 24-bit SSC modes only.
-    private val codecModes = listOf(A2dpSource.MODE_UHQ96, A2dpSource.MODE_HIFI48)
+    // Keep all four previously validated SSC output profiles available.
+    private val codecModes = listOf(A2dpSource.MODE_44, A2dpSource.MODE_48, A2dpSource.MODE_HIFI48, A2dpSource.MODE_UHQ96)
+    private var bindingBitrateSpinner = false
 
     private val statusListener: (String) -> Unit = { s ->
         runOnUiThread { statusView.text = s; renderPairingHint(s) }
@@ -164,15 +165,6 @@ class SettingsActivity : AppCompatActivity() {
         }
 
         statusView = findViewById(R.id.setStatus)
-        val rootActions = findViewById<android.view.View>(R.id.setBtnClose).parent as android.view.ViewGroup
-        val replayGainSetting = Button(this).apply {
-            text = "ReplayGain settings"
-            isAllCaps = false
-            setOnClickListener {
-                startActivity(Intent(this@SettingsActivity, ReplayGainActivity::class.java))
-            }
-        }
-        rootActions.addView(replayGainSetting, 0)
         statusCard = TextView(this).apply {
             textSize = 11f
             typeface = android.graphics.Typeface.MONOSPACE
@@ -300,11 +292,11 @@ class SettingsActivity : AppCompatActivity() {
             }
         }
 
-        // Restore only a supported 24-bit mode. Older Standard SSC selections
-        // are migrated to UHQ rather than being mapped to the wrong mode by index.
-        val savedConfig = prefs.getInt("sscModeConfig", -1)
+        // Restore the exact mode by its stable config byte, then restore that
+        // mode's bitrate independently. Never use a spinner index across modes.
+        val savedConfig = prefs.getInt("sscModeConfig", A2dpSource.MODE_UHQ96.configByte)
         val savedMode = codecModes.indexOfFirst { it.configByte == savedConfig }
-            .takeIf { it >= 0 } ?: 0
+            .takeIf { it >= 0 } ?: codecModes.indexOf(A2dpSource.MODE_UHQ96)
         applyCodecSelection(savedMode, persist = false)
 
         // Dynamic (adaptive) bitrate toggle
@@ -520,11 +512,13 @@ class SettingsActivity : AppCompatActivity() {
             renderCodecModes(codecModes.indexOfFirst { it.configByte == a2dp.mode.configByte }.coerceAtLeast(0))
             return
         }
-        if (persist) prefs.edit().putInt("sscModeConfig", mode.configByte).putInt("modeIdx", idx).apply()
+        val savedBitrate = prefs.getInt("sscBitrate_${mode.configByte}", mode.defaultBitrate)
+        val restoredBitrate = mode.bitrates.firstOrNull { it == savedBitrate } ?: mode.defaultBitrate
+        if (persist) prefs.edit().putInt("sscModeConfig", mode.configByte).apply()
         a2dp.mode = mode
-        a2dp.bitrate = mode.defaultBitrate
+        a2dp.bitrate = restoredBitrate
         renderCodecModes(idx)
-        updateBitrateSpinner(mode)
+        updateBitrateSpinner(mode, restoredBitrate)
         if (app.btstackActive) {
             app.btstack.configureAudio(mode, mode.defaultBitrate) { a2dp.pcmSource }
         } else if (a2dp.connectedAddress != null) {
@@ -595,24 +589,32 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
-    private fun updateBitrateSpinner(m: A2dpSource.Mode) {
+    private fun updateBitrateSpinner(m: A2dpSource.Mode, selectedBitrate: Int = a2dp.bitrate) {
+        bindingBitrateSpinner = true
         val names = m.bitrates.map { "%d kbps".format(it / 1000) }
-        bitrateSpinner.adapter = ArrayAdapter(this,
-            android.R.layout.simple_spinner_item, names).apply {
+        bitrateSpinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, names).apply {
             setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
         }
-        val defIdx = m.bitrates.indexOfFirst { it == m.defaultBitrate }
-        if (defIdx >= 0) bitrateSpinner.setSelection(defIdx)
+        val selectedIndex = m.bitrates.indexOf(selectedBitrate).takeIf { it >= 0 }
+            ?: m.bitrates.indexOf(m.defaultBitrate).coerceAtLeast(0)
+        bitrateSpinner.setSelection(selectedIndex, false)
         bitrateSpinner.onItemSelectedListener =
             object : android.widget.AdapterView.OnItemSelectedListener {
                 override fun onItemSelected(p: android.widget.AdapterView<*>?, v: android.view.View?, pos: Int, id: Long) {
                     if (pos !in m.bitrates.indices) return
-                    a2dp.bitrate = m.bitrates[pos]
+                    val chosen = m.bitrates[pos]
+                    if (bindingBitrateSpinner) { bindingBitrateSpinner = false; return }
+                    if (chosen == a2dp.bitrate) return
+                    a2dp.bitrate = chosen
+                    prefs.edit().putInt("sscBitrate_${m.configByte}", chosen).apply()
                     showCfg(m)
-                    if (app.btstackActive) app.btstack.configureAudio(m, a2dp.bitrate) { a2dp.pcmSource }
+                    app.logBus.log("SSC bitrate selected: ${m.name}, ${chosen / 1000} kbps")
+                    if (app.btstackActive) app.btstack.configureAudio(m, chosen) { a2dp.pcmSource }
+                    else if (a2dp.connectedAddress != null) app.logBus.log("Bitrate changed on legacy backend; reconnect required to renegotiate")
                 }
                 override fun onNothingSelected(p: android.widget.AdapterView<*>?) {}
             }
+        bindingBitrateSpinner = false
         showCfg(m)
     }
 
