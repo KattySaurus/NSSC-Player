@@ -122,24 +122,25 @@ fun NsscPlayerScreen(
     Scaffold(
         containerColor = NsscBackground,
         bottomBar = {
-            NavigationBar(containerColor = NsscSurface, contentColor = NsscText) {
+            NavigationBar(containerColor = NsscSurface, contentColor = NsscText,
+                tonalElevation = 0.dp, windowInsets = WindowInsets(0, 0, 0, 0)) {
                 NavigationBarItem(
                     selected = state.tab == PlayerTab.NOW_PLAYING,
                     onClick = { onTabChange(PlayerTab.NOW_PLAYING) },
-                    icon = { Icon(Icons.Rounded.GraphicEq, null) },
-                    label = { Text("Player") }
+                    icon = { Icon(Icons.Rounded.GraphicEq, null, modifier = Modifier.size(21.dp)) },
+                    label = { Text("Player", fontSize = 10.sp, maxLines = 1) }
                 )
                 NavigationBarItem(
                     selected = state.tab == PlayerTab.LIBRARY,
                     onClick = { onTabChange(PlayerTab.LIBRARY) },
-                    icon = { Icon(Icons.Rounded.LibraryMusic, null) },
-                    label = { Text("Library") }
+                    icon = { Icon(Icons.Rounded.LibraryMusic, null, modifier = Modifier.size(21.dp)) },
+                    label = { Text("Library", fontSize = 10.sp, maxLines = 1) }
                 )
                 NavigationBarItem(
                     selected = state.tab == PlayerTab.BLUETOOTH,
                     onClick = { onTabChange(PlayerTab.BLUETOOTH) },
-                    icon = { Icon(Icons.Rounded.Bluetooth, null) },
-                    label = { Text("Bluetooth") }
+                    icon = { Icon(Icons.Rounded.Bluetooth, null, modifier = Modifier.size(21.dp)) },
+                    label = { Text("Bluetooth", fontSize = 10.sp, maxLines = 1) }
                 )
             }
         }
@@ -170,14 +171,26 @@ fun NsscPlayerScreen(
 private fun TopBar(state: PlayerUiState, onEqualizer: () -> Unit, onSettings: () -> Unit,
                    onSleepTimer: (Int) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
-        verticalAlignment = Alignment.CenterVertically
+        Modifier.fillMaxWidth().padding(start = 16.dp, end = 10.dp, top = 5.dp, bottom = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(9.dp)
     ) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text("NSSC", fontSize = 22.sp, fontWeight = FontWeight.Black, letterSpacing = 1.2.sp, maxLines = 1, softWrap = false)
-            Text("SSC without Samsung", fontSize = 9.sp,
-                color = NsscMuted, letterSpacing = 0.1.sp, maxLines = 1, softWrap = false,
-                overflow = TextOverflow.Ellipsis)
+        Surface(
+            modifier = Modifier.size(38.dp),
+            color = NsscSurfaceHigh,
+            shape = RoundedCornerShape(12.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.GraphicEq, contentDescription = "NSSC",
+                    tint = NsscAccent, modifier = Modifier.size(25.dp))
+            }
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text("NSSC", fontSize = 22.sp, fontWeight = FontWeight.Black,
+                letterSpacing = 1.35.sp, maxLines = 1, softWrap = false)
+            Text("SSC but without the Samsung", fontSize = 9.sp,
+                color = NsscMuted, letterSpacing = 0.05.sp, maxLines = 1, softWrap = false,
+                overflow = TextOverflow.Clip)
         }
         Surface(
             color = if (state.adapterReady) Color(0xFF20321A) else NsscSurfaceHigh,
