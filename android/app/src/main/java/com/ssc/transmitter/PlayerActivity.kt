@@ -295,8 +295,8 @@ class PlayerActivity : AppCompatActivity() {
             btstackReady = ready,
             absoluteVolumeActive = absoluteVolumeActive,
             shuffleScope = playbackQueue.shuffleScope,
-            queuedTracks = playbackQueue.upcomingSnapshot(),
-            queueSize = playbackQueue.upcomingSnapshot().size,
+            queuedTracks = playbackQueue.manualUpcomingSnapshot(),
+            queueSize = playbackQueue.manualUpcomingCount(),
             discoveredDevices = app.btstackFound.toList(),
             bluetoothFlowStatus = app.bluetoothFlowStatus,
             scanningBluetooth = app.bluetoothScanActive,
@@ -470,14 +470,14 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun removeQueuedTrack(index: Int) {
-        if (playbackQueue.removeUpcoming(index) != null) {
+        if (playbackQueue.removeManualUpcoming(index) != null) {
             persistPlaybackSession()
             refreshUi()
         }
     }
 
     private fun moveQueuedTrack(fromIndex: Int, toIndex: Int) {
-        if (playbackQueue.moveUpcoming(fromIndex, toIndex)) {
+        if (playbackQueue.moveManualUpcoming(fromIndex, toIndex)) {
             persistPlaybackSession()
             refreshUi()
         }
