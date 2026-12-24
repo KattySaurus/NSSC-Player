@@ -70,7 +70,8 @@ class PlaybackQueueTest {
 
         // Once the manual additions have played, playback continues through
         // the exact same shuffle bag instead of rebuilding or restarting it.
-        assertEquals(automaticOrder.drop(2), queue.upcomingSnapshot().map { it.id })
+        assertEquals(automaticOrder.filterNot { it == manualA.id || it == manualB.id },
+            queue.upcomingSnapshot().map { it.id })
     }
 
     @Test fun manualQueueCanBeReorderedAndRemovedWithoutTouchingShuffleBag() {
