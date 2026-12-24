@@ -165,6 +165,13 @@ class SettingsActivity : AppCompatActivity() {
 
         statusView = findViewById(R.id.setStatus)
         val rootActions = findViewById<android.view.View>(R.id.setBtnClose).parent as android.view.ViewGroup
+        val replayGainSetting = Button(this).apply {
+            text = "ReplayGain settings"
+            isAllCaps = false
+            setOnClickListener {
+                startActivity(Intent(this@SettingsActivity, ReplayGainActivity::class.java))
+            }
+        }
         rootActions.addView(replayGainSetting, 0)
         statusCard = TextView(this).apply {
             textSize = 11f
