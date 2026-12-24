@@ -88,7 +88,10 @@ class PlaybackQueueTest {
         assertEquals(listOf(second.id, first.id), queue.manualUpcomingSnapshot().map { it.id })
         assertEquals(second.id, queue.removeManualUpcoming(0)?.id)
         assertEquals(listOf(first.id), queue.manualUpcomingSnapshot().map { it.id })
-        assertEquals(automatic.drop(2), queue.upcomingSnapshot().drop(1).map { it.id })
+        // Enqueueing promotes those tracks from the automatic bag into the
+        // manual queue; all other automatic tracks must retain their order.
+        assertEquals(automatic.filterNot { it == first.id || it == second.id },
+            queue.upcomingSnapshot().drop(1).map { it.id })
     }
 
     @Test fun manualQueueCountSurvivesRestoreAndDecrementsAsItemsPlay() {
