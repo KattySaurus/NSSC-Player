@@ -23,12 +23,12 @@ data class AudioDspPreset(
 object AudioDspPresets {
     val all = listOf(
         AudioDspPreset("off", "Off", "Unprocessed stereo; exact DSP bypass.", 0f, 1f, 0f),
-        AudioDspPreset("natural", "Natural", "Subtle crossfeed and restrained stereo width.", 0.10f, 1.02f, 0.5f),
+        AudioDspPreset("natural", "Natural", "Bauer BS2B Default crossfeed (700 Hz / 4.5 dB).", 0.10f, 1.0f, 0f),
         AudioDspPreset("wide", "Wide", "Moderate mid/side expansion; mono content remains centred.", 0f, 1.16f, 0f),
-        AudioDspPreset("cinema", "Cinema", "Gentle crossfeed, moderate width and a mild low shelf.", 0.16f, 1.10f, 1.0f),
+        AudioDspPreset("cinema", "Cinema", "Jan Meier-style BS2B crossfeed (650 Hz / 9.5 dB) with restrained width.", 0.16f, 1.04f, 0f),
         AudioDspPreset("gaming", "Gaming", "Controlled width and low crossfeed to retain positional cues.", 0.025f, 1.08f, 0f),
         AudioDspPreset("bass", "Bass Boost", "A +6 dB low-shelf with automatic 6 dB headroom.", 0.025f, 1f, 6.0f),
-        AudioDspPreset("crossfeed", "Crossfeed", "Frequency-shaped opposite-channel blend for headphone listening.", 0.22f, 1f, 0f)
+        AudioDspPreset("crossfeed", "Chu Moy Crossfeed", "Bauer BS2B Chu Moy profile (700 Hz / 6 dB).", 0.22f, 1f, 0f)
     )
     fun find(id: String?): AudioDspPreset = all.firstOrNull { it.id == id } ?: all[0]
 }
@@ -46,58 +46,119 @@ object AudioDspStore {
     }
 }
 
-/** One-pole low-pass crossfeed and mid/side width. No per-frame allocations. */
+/**
+ * Stateful DSP stage. Crossfeed uses the Bauer BS2B two-filter topology and
+ * published Default / Chu Moy / Jan Meier coefficient presets. Bass and width
+ * are kept as separate optional stages.
+ */
 class AudioDspProcessor(preset: AudioDspPreset, sampleRate: Int) {
     @Volatile private var preset = preset
     @Volatile private var sampleRate = sampleRate.coerceAtLeast(8000)
-    private var lowPassL = 0.0
-    private var lowPassR = 0.0
+
+    private var loL = 0.0
+    private var loR = 0.0
+    private var hiL = 0.0
+    private var hiR = 0.0
+    private var previousL = 0.0
+    private var previousR = 0.0
     private var bassL = 0.0
     private var bassR = 0.0
-    private var crossAlpha = coefficient(700.0, this.sampleRate)
+
+    private var crossCoefficients = makeCrossfeedCoefficients(preset.id, this.sampleRate)
     private var bassAlpha = coefficient(120.0, this.sampleRate)
-    val requiredPregainDb: Float get() = maxOf(0f, preset.bass) + maxOf(0f, preset.width - 1f) * 12f
+
+    private data class CrossfeedCoefficients(
+        val a0Lo: Double, val b1Lo: Double,
+        val a0Hi: Double, val a1Hi: Double, val b1Hi: Double,
+        val gain: Double
+    )
+
+    val requiredPregainDb: Float
+        get() = maxOf(0f, preset.bass) +
+            (20.0 * kotlin.math.log10(maxOf(1.0, preset.width.toDouble()))).toFloat()
 
     private fun coefficient(cutoff: Double, rate: Int): Double {
         val x = 2.0 * PI * cutoff / rate.coerceAtLeast(8000)
         return (x / (1.0 + x)).coerceIn(0.0, 1.0)
     }
 
+    private fun makeCrossfeedCoefficients(id: String, rate: Int): CrossfeedCoefficients {
+        val (cutoff, feedDb) = when (id) {
+            "crossfeed" -> 700.0 to 6.0       // Chu Moy
+            "cinema" -> 650.0 to 9.5          // Jan Meier
+            "natural" -> 700.0 to 4.5         // BS2B default
+            else -> 700.0 to 4.5
+        }
+        val gbLo = feedDb * -5.0 / 6.0 - 3.0
+        val gbHi = feedDb / 6.0 - 3.0
+        val gLo = Math.pow(10.0, gbLo / 20.0)
+        val gHi = 1.0 - Math.pow(10.0, gbHi / 20.0)
+        val fcHi = cutoff * Math.pow(2.0, (gbLo - 20.0 * (20.0 * kotlin.math.log10(gHi))) / 12.0)
+        val xLo = exp(-2.0 * PI * cutoff / rate)
+        val xHi = exp(-2.0 * PI * fcHi / rate)
+        return CrossfeedCoefficients(
+            a0Lo = gLo * (1.0 - xLo),
+            b1Lo = xLo,
+            a0Hi = 1.0 - gHi * (1.0 - xHi),
+            a1Hi = -xHi,
+            b1Hi = xHi,
+            gain = 1.0 / (1.0 - gHi + gLo)
+        )
+    }
+
     fun reset() {
-        lowPassL = 0.0; lowPassR = 0.0
+        loL = 0.0; loR = 0.0
+        hiL = 0.0; hiR = 0.0
+        previousL = 0.0; previousR = 0.0
         bassL = 0.0; bassR = 0.0
     }
 
     fun process(samples: FloatArray, rate: Int) {
         if (rate != sampleRate) {
             sampleRate = rate.coerceAtLeast(8000)
-            crossAlpha = coefficient(700.0, sampleRate)
+            crossCoefficients = makeCrossfeedCoefficients(preset.id, sampleRate)
             bassAlpha = coefficient(120.0, sampleRate)
             reset()
         }
         val p = preset
-        val cross = p.crossfeed.toDouble().coerceIn(0.0, 0.35)
         val width = p.width.toDouble().coerceIn(0.7, 1.4)
         val bassDb = p.bass.toDouble().coerceIn(0.0, 9.0)
         val bassBoost = Math.pow(10.0, bassDb / 20.0) - 1.0
-        if (cross == 0.0 && width == 1.0 && bassDb == 0.0) return
+        val crossfeedEnabled = p.crossfeed > 0f && p.id != "off"
+        val c = crossCoefficients
         var i = 0
-        while (i < samples.size) {
-            val j = i + 1
+        while (i + 1 < samples.size) {
             val l = samples[i].toDouble()
-            val r = if (j < samples.size) samples[j].toDouble() else l
-            lowPassL += crossAlpha * (l - lowPassL)
-            lowPassR += crossAlpha * (r - lowPassR)
-            bassL += bassAlpha * (l - bassL)
-            bassR += bassAlpha * (r - bassR)
-            val mid = (l + r) * 0.5
-            val side = (l - r) * 0.5 * width
-            val shapedL = mid + side + bassL * bassBoost
-            val shapedR = mid - side + bassR * bassBoost
-            val outL = shapedL + (lowPassR - shapedL) * cross
-            val outR = shapedR + (lowPassL - shapedR) * cross
+            val r = samples[i + 1].toDouble()
+
+            var outL = l
+            var outR = r
+            if (crossfeedEnabled) {
+                val loLeft = c.a0Lo * l + c.b1Lo * loL
+                val loRight = c.a0Lo * r + c.b1Lo * loR
+                val hiLeft = c.a0Hi * l + c.a1Hi * previousL + c.b1Hi * hiL
+                val hiRight = c.a0Hi * r + c.a1Hi * previousR + c.b1Hi * hiR
+                previousL = l; previousR = r
+                loL = loLeft; loR = loRight
+                hiL = hiLeft; hiR = hiRight
+                outL = (hiLeft + loRight) * c.gain
+                outR = (hiRight + loLeft) * c.gain
+            }
+
+            if (width != 1.0) {
+                val mid = (outL + outR) * 0.5
+                val side = (outL - outR) * 0.5 * width
+                outL = mid + side
+                outR = mid - side
+            }
+            if (bassBoost > 0.0) {
+                bassL += bassAlpha * (l - bassL)
+                bassR += bassAlpha * (r - bassR)
+                outL += bassL * bassBoost
+                outR += bassR * bassBoost
+            }
             samples[i] = if (outL.isFinite()) outL.toFloat() else 0f
-            if (j < samples.size) samples[j] = if (outR.isFinite()) outR.toFloat() else 0f
+            samples[i + 1] = if (outR.isFinite()) outR.toFloat() else 0f
             i += 2
         }
     }
