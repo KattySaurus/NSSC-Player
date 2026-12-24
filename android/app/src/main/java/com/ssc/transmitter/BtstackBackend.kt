@@ -222,7 +222,7 @@ class BtstackBackend(private val context: Context, private val hci: UsbHciManage
             val generation = audioGeneration.incrementAndGet()
             audioRunning.set(true)
             audioThread = Thread({
-                try { Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO) }
+                try { Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO) }
                 catch (e: Exception) { onLog("SSC audio thread priority unavailable: ${e.message}") }
                 audioLoop(generation)
             }, "btstack-ssc-encoder").apply {
