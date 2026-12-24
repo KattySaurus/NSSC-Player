@@ -624,7 +624,10 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun loadArtwork(track: Track) {
-        if (track.largeArtLoaded) return
+        // A previous metadata read can mark artwork as attempted without
+        // producing a usable player-sized bitmap. Retry whenever the actual
+        // large artwork is still absent, including paused track selections.
+        if (track.largeArt != null) return
         val key = "player:" + track.uri
         if (!pendingArtwork.add(key)) return
         artworkExecutor.execute {
