@@ -181,6 +181,15 @@ class PlayerActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         hideSystemNavigationBar()
+        prefs.getString("sscModeName", null)?.let { saved ->
+            a2dp.mode = when (saved) {
+                A2dpSource.MODE_44.name -> A2dpSource.MODE_44
+                A2dpSource.MODE_48.name -> A2dpSource.MODE_48
+                A2dpSource.MODE_HIFI48.name -> A2dpSource.MODE_HIFI48
+                else -> A2dpSource.MODE_UHQ96
+            }
+            a2dp.bitrate = a2dp.mode.defaultBitrate
+        }
         volumePercent = prefs.getInt("volumePercent", 100).coerceIn(0, 100)
         replayGainEnabled = prefs.getBoolean("replayGainEnabled", true)
         player.volumePercent = volumePercent
@@ -229,6 +238,7 @@ class PlayerActivity : AppCompatActivity() {
                     onMoveQueuedTrack = ::moveQueuedTrack,
                     onScanBluetooth = ::scanBluetooth,
                     onConnectBluetooth = ::connectBluetooth,
+                    onSelectSscMode = ::selectSscMode,
                     onDisconnectBluetooth = {
                         try { app.btstack.disconnect() }
                         catch (t: Throwable) { app.logBus.log("Disconnect failed: ${t.message}") }
@@ -315,8 +325,23 @@ class PlayerActivity : AppCompatActivity() {
             discoveredDevices = app.btstackFound.toList(),
             bluetoothFlowStatus = app.bluetoothFlowStatus,
             scanningBluetooth = app.bluetoothScanActive,
-            sscReady = app.btstackActive && app.btstack.sscReady
+            sscReady = app.btstackActive && app.btstack.sscReady,
+            sscModeName = a2dp.mode.name
         )
+    }
+
+    private fun selectSscMode(name: String) {
+        val mode = when (name) {
+            A2dpSource.MODE_44.name -> A2dpSource.MODE_44
+            A2dpSource.MODE_48.name -> A2dpSource.MODE_48
+            A2dpSource.MODE_HIFI48.name -> A2dpSource.MODE_HIFI48
+            else -> A2dpSource.MODE_UHQ96
+        }
+        a2dp.mode = mode
+        a2dp.bitrate = mode.defaultBitrate
+        prefs.edit().putString("sscModeName", mode.name).apply()
+        app.logBus.log("SSC mode selected: " + mode.name + " @ " + mode.defaultBitrate + " bps")
+        refreshUi()
     }
 
     private fun scanBluetooth() {
