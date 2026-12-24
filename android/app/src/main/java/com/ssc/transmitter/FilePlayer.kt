@@ -43,6 +43,8 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
     @Volatile var replayGainDb = 0f
     /** Standalone PEQ stage, applied after PCM leaves the decode ring. */
     @Volatile var peqProcessor: PeqProcessor? = null
+    /** Optional low-cost stereo DSP stage; null is bit-transparent bypass. */
+    @Volatile var dspProcessor: AudioDspProcessor? = null
     @Volatile var looping = true
     /** Routed into persistent playback diagnostics by SscApp. */
     @Volatile var onDiagnostic: ((String) -> Unit)? = null
@@ -786,6 +788,7 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
             // ReplayGain is track-level preamp: apply it before the PEQ cascade
             // and master volume, matching the conventional processing order.
             applyReplayGain(dst)
+            dspProcessor?.process(dst, targetRate)
             val processor = peqProcessor
             if (processor != null) processor.process(dst, volumePercent, targetRate)
             else applyPcmVolume(dst, volumePercent)
@@ -896,6 +899,12 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
                 for (i in dst.indices) {
                     dst[i] = (dst[i] * gain).toLong().coerceIn(-8388608L, 8388607L).toInt()
                 }
+            }
+            val dsp = dspProcessor
+            if (dsp != null) {
+                for (i in dst.indices) intConversionScratch[i] = dst[i] / 8388608.0f
+                dsp.process(intConversionScratch, targetRate)
+                for (i in dst.indices) dst[i] = Math.round(intConversionScratch[i] * 8388608.0f).coerceIn(-8388608L, 8388607L).toInt()
             }
             val processor = peqProcessor
             if (processor != null) processor.processInt24(dst, volumePercent, targetRate)
