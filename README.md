@@ -2,34 +2,46 @@
 
 **Samsung Seamless Codec on Android — without a Samsung phone or root.**
 
-NSSC Player is an Android music player that sends local audio to compatible Samsung Galaxy Buds using Samsung Seamless Codec (SSC). It uses an external USB Bluetooth HCI adapter and its own Bluetooth host/transport path instead of Android's built-in Bluetooth audio pipeline.
+NSSC Player is an Android music player that sends local audio to compatible Samsung Galaxy Buds using Samsung Seamless Codec (SSC). It uses a compatible external USB Bluetooth HCI adapter and its own Bluetooth host/transport path instead of Android's built-in Bluetooth audio pipeline.
 
-> **v1.0.0 — first stable public release.** NSSC now supports all four implemented SSC mode profiles: Standard 44.1 kHz, Standard 48 kHz, HiFi 48 kHz and UHQ 96 kHz.
+> **v1.0.0 — first stable public release.** Supports all four implemented SSC profiles: Standard 44.1 kHz, Standard 48 kHz, HiFi 48 kHz and UHQ 96 kHz.
 
 ## Features
 
 ### Samsung Seamless Codec
-- **Standard SSC 44.1 kHz / 16-bit**.
-- **Standard SSC 48 kHz / 16-bit**.
-- **SSC HiFi 48 kHz / 24-bit**.
-- **SSC UHQ v2 96 kHz / 24-bit**.
+- **Standard SSC 44.1 kHz / 16-bit.**
+- **Standard SSC 48 kHz / 16-bit.**
+- **SSC HiFi 48 kHz / 24-bit.**
+- **SSC UHQ v2 96 kHz / 24-bit.**
 - Capability-aware mode negotiation, including UHQ compatibility handling.
 - Bitrate selection and stream-side handling for the supported modes.
 - PCM conversion and resampling for common source formats.
 
 ### Music player
-- Local music library with folder browsing and search.
-- Playback queue, queue reordering, shuffle and folder-scoped playback.
+- Local music library with browsing and filtering for tracks, artists, albums and folders.
+- Library search and folder-scoped playback.
+- Playback queue with reordering, shuffle and accessible queue controls.
 - FLAC decoding and PCM resampling.
-- Background playback, Android media-session and lock-screen controls.
-- AVRCP command handling is implemented but remains experimental; earbud playback, track-skip and volume controls are not yet working reliably and are still being developed.
+- Background playback with Android media-session and lock-screen controls.
 - Adjustable sleep timer.
 - ReplayGain and standalone parametric equalizer (PEQ) preset import.
 
+### Galaxy Buds controls
+- AVRCP command handling for play, pause, stop, next track, previous track and volume.
+- Touch-control setup guidance for Galaxy Wearable.
+- Earbud control availability can vary by Buds model, firmware and touch-control settings.
+
 ### Bluetooth and maintenance
 - External USB Bluetooth HCI adapter discovery and permission handling.
-- Pairing, connection status and diagnostics.
+- Pairing and connection-status feedback.
+- Diagnostics, with detailed logs collapsed by default.
 - Manual update checking and GitHub issue feedback.
+
+### Interface and quality of life
+- Redesigned player interface and refreshed NSSC branding.
+- Track title, artist and source-audio specifications grouped together.
+- Improved text layout and accessible queue access.
+- New installations start at 30% volume; existing saved volume preferences are preserved.
 
 ## Requirements
 
@@ -46,7 +58,7 @@ Development and primary hardware testing have used a REDMAGIC 11S Pro, a Realtek
 
 ## Install
 
-1. Download the latest stable APK from [GitHub Releases](https://github.com/KattySaurus/NSSC-Player/releases).
+1. Download **NSSC Player v1.0.0** from [GitHub Releases](https://github.com/KattySaurus/NSSC-Player/releases/tag/v1.0.0).
 2. Install the APK. Android may ask you to allow installs from your browser or file manager.
 3. Connect the USB Bluetooth adapter using a suitable USB-C OTG adapter.
 4. Open NSSC Player and grant USB access when prompted.
@@ -63,7 +75,8 @@ If Android reports that the app cannot be installed as an update, the existing i
 - The four selectable profiles are the SSC modes implemented by NSSC; they do not imply support for every possible proprietary codec extension or future SSC revision.
 - Source fidelity depends on the decoder's actual PCM output. A 24-bit SSC transport mode cannot restore precision lost if a decoder supplies only 16-bit PCM.
 - USB power, OTG behaviour and background-process policies vary by phone.
-- Automated CI build and unit tests do not replace testing across Android devices and hardware combinations.
+- AVRCP earbud controls depend on the connected earbuds and their configuration; enable touch controls in Galaxy Wearable where applicable.
+- Automated CI builds and unit tests do not replace testing across Android devices and hardware combinations.
 
 ## Troubleshooting and feedback
 
