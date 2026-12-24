@@ -68,7 +68,8 @@ data class PlayerUiState(
     val discoveredDevices: List<BtstackBackend.DiscoveredDevice> = emptyList(),
     val bluetoothFlowStatus: String = "Waiting for Bluetooth",
     val scanningBluetooth: Boolean = false,
-    val sscReady: Boolean = false
+    val sscReady: Boolean = false,
+    val sscModeName: String = "96 kHz UHQ / 24-bit"
 )
 
 @Composable
@@ -111,6 +112,7 @@ fun NsscPlayerScreen(
     onScanBluetooth: () -> Unit,
     onConnectBluetooth: (String) -> Unit,
     onDisconnectBluetooth: () -> Unit,
+    onSelectSscMode: (String) -> Unit,
     onEqualizer: () -> Unit,
     onSettings: () -> Unit
 ) {
@@ -159,7 +161,7 @@ fun NsscPlayerScreen(
                     onFolderClick, onFolderPlay, onTrackClick, onShuffleAll, onQueueTrack
                 )
                 PlayerTab.BLUETOOTH -> BluetoothScreen(
-                    state, onScanBluetooth, onConnectBluetooth, onDisconnectBluetooth
+                    state, onScanBluetooth, onConnectBluetooth, onDisconnectBluetooth, onSelectSscMode
                 )
             }
         }
@@ -671,7 +673,8 @@ private fun BluetoothScreen(
     state: PlayerUiState,
     onScan: () -> Unit,
     onConnect: (String) -> Unit,
-    onDisconnect: () -> Unit
+    onDisconnect: () -> Unit,
+    onSelectSscMode: (String) -> Unit
 ) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())
         .padding(horizontal = 20.dp, vertical = 8.dp)) {
@@ -688,6 +691,26 @@ private fun BluetoothScreen(
             if (state.absoluteVolumeActive) "Absolute volume connected · earbud and phone volume stay synchronised"
             else "Volume is controlled by your earbuds or phone",
             state.connectionStatus.contains("connected", true) || state.sscReady)
+        var codecMenu by remember { mutableStateOf(false) }
+        Text("SSC codec mode", color = NsscAccent, fontSize = 11.sp,
+            fontWeight = FontWeight.Bold, letterSpacing = 1.sp,
+            modifier = Modifier.padding(top = 8.dp, bottom = 6.dp))
+        Box {
+            OutlinedButton(onClick = { codecMenu = true }, modifier = Modifier.fillMaxWidth()) {
+                Text(state.sscModeName)
+            }
+            DropdownMenu(expanded = codecMenu, onDismissRequest = { codecMenu = false }) {
+                listOf("44.1 kHz SSC / 16-bit", "48 kHz SSC / 16-bit",
+                    "48 kHz HiFi / 24-bit", "96 kHz UHQ / 24-bit").forEach { mode ->
+                    DropdownMenuItem(text = { Text(mode) }, onClick = {
+                        codecMenu = false
+                        onSelectSscMode(mode)
+                    })
+                }
+            }
+        }
+        Text("Selection applies to the next connection or stream restart.", color = NsscMuted,
+            fontSize = 11.sp, modifier = Modifier.padding(bottom = 10.dp))
         StatusCard("SSC audio transport", if (state.sscReady) "SSC stream ready" else "Not streaming",
             if (state.sscReady) "A2DP media transport negotiated" else "Connect headphones to negotiate SSC",
             state.sscReady)
