@@ -20,7 +20,6 @@ import androidx.core.view.WindowInsetsControllerCompat
 
 class ReplayGainActivity : AppCompatActivity() {
     private fun hideSystemNavigationBar() {
-        WindowCompat.setDecorFitsSystemWindows(window, false)
         WindowInsetsControllerCompat(window, window.decorView).apply {
             hide(WindowInsetsCompat.Type.navigationBars())
             systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -105,6 +104,7 @@ class ReplayGainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        hideSystemNavigationBar()
         hideSystemNavigationBar()
     }
 }
