@@ -20,27 +20,34 @@ import androidx.compose.ui.unit.sp
 
 class AudioDspActivity : AppCompatActivity() {
     private val app get() = application as SscApp
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val initial = AudioDspStore.activeId(this)
+        val initialDsp = AudioDspStore.activeId(this)
+        val initialHrtf = HrtfStore.activeId(this)
         setContent {
             val lime = Color(0xFFB8F36B)
+            val muted = Color(0xFF9AA1AD)
             MaterialTheme(colorScheme = darkColorScheme(primary = lime, background = Color(0xFF0D0F12), surface = Color(0xFF171A20))) {
-                var active by remember { mutableStateOf(initial) }
+                var activeDsp by remember { mutableStateOf(initialDsp) }
+                var activeHrtf by remember { mutableStateOf(initialHrtf) }
                 Column(Modifier.fillMaxSize().background(Color(0xFF0D0F12)).verticalScroll(rememberScrollState()).padding(18.dp)) {
                     Text("NSSC AUDIO ENGINE", color = lime, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
                     Text("Audio effects", color = Color(0xFFF2F3F5), fontSize = 27.sp, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(8.dp))
-                    Text("Optional real-time stereo processing. Off bypasses the stage entirely. These presets are lightweight DSP effects, not HRTF or virtual-speaker convolution.", color = Color(0xFF9AA1AD), fontSize = 12.sp, lineHeight = 17.sp)
-                    Spacer(Modifier.height(16.dp))
+                    Text("Optional real-time processing before SSC encoding. Each stage can be bypassed independently.", color = muted, fontSize = 12.sp, lineHeight = 17.sp)
+
+                    Spacer(Modifier.height(22.dp))
+                    Text("STEREO DSP", color = lime, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
+                    Spacer(Modifier.height(9.dp))
                     AudioDspPresets.all.forEach { preset ->
-                        val selected = active == preset.id
+                        val selected = activeDsp == preset.id
                         Surface(
                             color = if (selected) Color(0xFF202A1B) else Color(0xFF171A20),
                             shape = RoundedCornerShape(14.dp),
                             border = if (selected) androidx.compose.foundation.BorderStroke(1.dp, lime.copy(alpha = 0.7f)) else null,
                             modifier = Modifier.fillMaxWidth().padding(bottom = 9.dp).clickable {
-                                active = preset.id
+                                activeDsp = preset.id
                                 AudioDspStore.setActive(this@AudioDspActivity, preset.id)
                                 app.player.dspProcessor = AudioDspStore.load(this@AudioDspActivity, app.player.targetRate)
                                 app.player.dspProcessor?.reset()
@@ -50,13 +57,42 @@ class AudioDspActivity : AppCompatActivity() {
                             Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
                                     Text(preset.title, color = Color(0xFFF2F3F5), fontWeight = FontWeight.SemiBold)
-                                    Text(preset.description, color = Color(0xFF9AA1AD), fontSize = 11.sp, lineHeight = 15.sp)
+                                    Text(preset.description, color = muted, fontSize = 11.sp, lineHeight = 15.sp)
                                 }
                                 if (selected) Text("ACTIVE", color = lime, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
-                    Text("Processing runs on decoded PCM before SSC encoding. Head tracking and HRTF convolution are deliberately not included in this first pass.", color = Color(0xFF7D8794), fontSize = 11.sp)
+
+                    Spacer(Modifier.height(20.dp))
+                    Text("BINAURAL HRTF", color = lime, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
+                    Spacer(Modifier.height(5.dp))
+                    Text("Virtualises the left and right stereo channels as speakers placed around you, using interaural delay, head-shadow filtering and pinna-like spectral shaping.", color = muted, fontSize = 12.sp, lineHeight = 17.sp)
+                    Spacer(Modifier.height(10.dp))
+                    HrtfPresets.all.forEach { preset ->
+                        val selected = activeHrtf == preset.id
+                        Surface(
+                            color = if (selected) Color(0xFF202A1B) else Color(0xFF171A20),
+                            shape = RoundedCornerShape(14.dp),
+                            border = if (selected) androidx.compose.foundation.BorderStroke(1.dp, lime.copy(alpha = 0.7f)) else null,
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 9.dp).clickable {
+                                activeHrtf = preset.id
+                                HrtfStore.setActive(this@AudioDspActivity, preset.id)
+                                app.player.hrtfProcessor = HrtfStore.load(this@AudioDspActivity, app.player.targetRate)
+                                app.logBus.log("HRTF profile: ${preset.title} (virtual speaker angle ±${preset.speakerAngleDegrees.toInt()}°)")
+                            }
+                        ) {
+                            Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(preset.title, color = Color(0xFFF2F3F5), fontWeight = FontWeight.SemiBold)
+                                    Text(preset.description, color = muted, fontSize = 11.sp, lineHeight = 15.sp)
+                                }
+                                if (selected) Text("ACTIVE", color = lime, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                    Text("HRTF currently uses a generic analytical head model, not a personalised measured SOFA profile. It is optional, has no head tracking, and may colour the sound; switch it Off for an exact bypass.", color = Color(0xFF7D8794), fontSize = 11.sp, lineHeight = 16.sp)
+                    Spacer(Modifier.height(8.dp))
                     TextButton(onClick = { finish() }, modifier = Modifier.align(Alignment.End)) { Text("Done") }
                 }
             }
