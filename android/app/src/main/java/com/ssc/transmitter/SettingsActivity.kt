@@ -13,6 +13,8 @@ import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
 
@@ -23,6 +25,14 @@ import android.hardware.usb.UsbManager
  * and survive returning to the player.
  */
 class SettingsActivity : AppCompatActivity() {
+    private fun hideSystemNavigationBar() {
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            hide(WindowInsetsCompat.Type.navigationBars())
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        }
+    }
+
+
 
     private val app get() = applicationContext as SscApp
     private val hci get() = app.hci
@@ -141,6 +151,7 @@ class SettingsActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        hideSystemNavigationBar()
         setContentView(R.layout.activity_settings)
         // Edge-to-edge (targetSdk 36): keep content above the navigation bar.
         androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(
@@ -356,6 +367,7 @@ class SettingsActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        hideSystemNavigationBar()
         app.logBus.addStatusListener(statusListener)
         statusHandler.post(statusTick)
         refreshDevices()
