@@ -22,7 +22,7 @@ NSSC Player is an Android music player that sends local audio to compatible Sams
 - Playback queue, queue reordering, shuffle and folder-scoped playback.
 - FLAC decoding and PCM resampling.
 - Background playback, Android media-session and lock-screen controls.
-- Earbud AVRCP controls for playback, track skipping and volume.
+- AVRCP command handling is implemented but remains experimental; earbud playback, track-skip and volume controls are not yet working reliably and are still being developed.
 - Adjustable sleep timer.
 - ReplayGain and standalone parametric equalizer (PEQ) preset import.
 
