@@ -189,10 +189,10 @@ class SettingsActivity : AppCompatActivity() {
         val closeBtn = findViewById<android.view.View>(R.id.setBtnClose)
         (closeBtn.parent as android.view.ViewGroup).addView(
             android.widget.Button(this, null, 0).apply {
-                text = "Parametric EQ presets"
+                text = "Audio effects & spatial"
                 textSize = 12f
                 isAllCaps = false
-                setOnClickListener { startActivity(Intent(this@SettingsActivity, PeqActivity::class.java)) }
+                setOnClickListener { startActivity(Intent(this@SettingsActivity, AudioDspActivity::class.java)) }
             }, (closeBtn.parent as android.view.ViewGroup).indexOfChild(closeBtn))
         (closeBtn.parent as android.view.ViewGroup).addView(
             android.widget.Button(this, null, 0).apply {
