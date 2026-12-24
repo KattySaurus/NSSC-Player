@@ -814,7 +814,7 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
 
     private fun processSpatialDsp(samples: FloatArray) {
         val attenuationDb = (dspProcessor?.requiredPregainDb ?: 0f) +
-            (hrtfProcessor?.requiredPregainDb ?: 0f)
+            (hrtfProcessor?.requiredPregainDb ?: 0f) + replayGainDb.coerceAtLeast(0f)
         if (attenuationDb > 0f) {
             val gain = Math.pow(10.0, -attenuationDb.toDouble() / 20.0).toFloat()
             for (i in samples.indices) samples[i] *= gain
@@ -827,7 +827,7 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
         val db = replayGainDb
         if (!db.isFinite() || kotlin.math.abs(db) < 0.001f) return
         val gain = Math.pow(10.0, db.toDouble() / 20.0).toFloat()
-        for (i in samples.indices) samples[i] = (samples[i] * gain).coerceIn(-1f, 1f)
+        for (i in samples.indices) samples[i] *= gain
     }
 
     private fun applyPcmVolume(samples: FloatArray, percent: Int) {
@@ -924,7 +924,7 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
             if (replayGain.isFinite() && kotlin.math.abs(replayGain) >= 0.001f) {
                 val gain = Math.pow(10.0, replayGain.toDouble() / 20.0)
                 for (i in dst.indices) {
-                    dst[i] = (dst[i] * gain).toLong().coerceIn(-8388608L, 8388607L).toInt()
+                    dst[i] = (dst[i] * gain).toLong().coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()
                 }
             }
             val dsp = dspProcessor
