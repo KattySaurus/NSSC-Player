@@ -335,12 +335,24 @@ class PlayerActivity : AppCompatActivity() {
             A2dpSource.MODE_44.name -> A2dpSource.MODE_44
             A2dpSource.MODE_48.name -> A2dpSource.MODE_48
             A2dpSource.MODE_HIFI48.name -> A2dpSource.MODE_HIFI48
-            else -> A2dpSource.MODE_UHQ96
+            A2dpSource.MODE_UHQ96.name -> A2dpSource.MODE_UHQ96
+            else -> return
         }
+        if (player.isPlaying || player.hasPendingPcm) {
+            Toast.makeText(this, "Stop playback before changing the SSC output mode", Toast.LENGTH_LONG).show()
+            refreshUi()
+            return
+        }
+        val savedBitrate = prefs.getInt("sscBitrate_${mode.configByte}", mode.defaultBitrate)
+        val bitrate = mode.bitrates.firstOrNull { it == savedBitrate } ?: mode.defaultBitrate
         a2dp.mode = mode
-        a2dp.bitrate = mode.defaultBitrate
-        prefs.edit().putString("sscModeName", mode.name).apply()
-        app.logBus.log("SSC mode selected: " + mode.name + " @ " + mode.defaultBitrate + " bps")
+        a2dp.bitrate = bitrate
+        prefs.edit()
+            .putString("sscModeName", mode.name)
+            .putInt("sscModeConfig", mode.configByte)
+            .apply()
+        if (app.btstackActive) app.btstack.configureAudio(mode, bitrate) { a2dp.pcmSource }
+        app.logBus.log("SSC mode selected: ${mode.name} @ ${bitrate} bps")
         refreshUi()
     }
 
