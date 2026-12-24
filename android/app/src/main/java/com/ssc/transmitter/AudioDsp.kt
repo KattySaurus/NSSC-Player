@@ -2,11 +2,14 @@ package com.ssc.transmitter
 
 import android.content.Context
 import kotlin.math.abs
+import kotlin.math.exp
+import kotlin.math.floor
+import kotlin.math.sin
+import kotlin.math.PI
 
 /**
- * Lightweight, stateful stereo DSP stage. This is deliberately not an HRTF renderer:
- * it provides crossfeed, stereo-width and bass shaping without convolution or extra
- * native dependencies. Processing is allocation-free in the audio sample loop.
+ * Lightweight, stateful stereo DSP stage. This is deliberately separate from
+ * the HRTF virtual-speaker renderer below.
  */
 data class AudioDspPreset(
     val id: String,
@@ -55,7 +58,7 @@ class AudioDspProcessor(preset: AudioDspPreset, sampleRate: Int) {
     private var bassAlpha = coefficient(180.0, this.sampleRate)
 
     private fun coefficient(cutoff: Double, rate: Int): Double {
-        val x = 2.0 * Math.PI * cutoff / rate.coerceAtLeast(8000)
+        val x = 2.0 * PI * cutoff / rate.coerceAtLeast(8000)
         return (x / (1.0 + x)).coerceIn(0.0, 1.0)
     }
 
@@ -76,7 +79,8 @@ class AudioDspProcessor(preset: AudioDspPreset, sampleRate: Int) {
         val width = p.width.toDouble().coerceIn(0.7, 1.4)
         val bass = p.bass.toDouble().coerceIn(0.0, 2.0)
         if (cross == 0.0 && width == 1.0 && bass == 0.0) return
-        for (i in samples.indices step 2) {
+        var i = 0
+        while (i < samples.size) {
             val j = i + 1
             val l = samples[i].toDouble()
             val r = if (j < samples.size) samples[j].toDouble() else l
@@ -90,9 +94,151 @@ class AudioDspProcessor(preset: AudioDspPreset, sampleRate: Int) {
             val shapedR = mid - side + (bassR * bass)
             val outL = shapedL + (lowPassR - shapedL) * cross
             val outR = shapedR + (lowPassL - shapedR) * cross
-            // A soft knee avoids hard digital clipping while retaining headroom.
             samples[i] = (outL / (1.0 + abs(outL) * 0.08)).coerceIn(-1.0, 0.9999999).toFloat()
             if (j < samples.size) samples[j] = (outR / (1.0 + abs(outR) * 0.08)).coerceIn(-1.0, 0.9999999).toFloat()
+            i += 2
+        }
+    }
+}
+
+/**
+ * Generic HRTF-style binaural virtual-speaker renderer.
+ *
+ * This first implementation uses a compact analytical head model (interaural
+ * delay, far-ear head shadow and pinna-like spectral notches). It is not a
+ * measured/personalised HRTF dataset. Stereo channels are placed at symmetric
+ * virtual-speaker angles and convolved to both ears. Head tracking is not used.
+ */
+data class HrtfPreset(
+    val id: String,
+    val title: String,
+    val description: String,
+    val speakerAngleDegrees: Float
+)
+
+object HrtfPresets {
+    val all = listOf(
+        HrtfPreset("off", "Off", "Bit-transparent HRTF bypass.", 0f),
+        HrtfPreset("studio", "Studio speakers", "Subtle virtual speakers at ±25°.", 25f),
+        HrtfPreset("natural", "Natural", "Balanced virtual speakers at ±35°.", 35f),
+        HrtfPreset("cinema", "Cinema", "Wide virtual speakers at ±45°.", 45f),
+        HrtfPreset("gaming", "Gaming", "More separated virtual speakers at ±55°.", 55f)
+    )
+    fun find(id: String?): HrtfPreset = all.firstOrNull { it.id == id } ?: all[0]
+}
+
+object HrtfStore {
+    private const val PREFS = "nssc_hrtf"
+    fun activeId(context: Context): String =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("preset", "off") ?: "off"
+    fun setActive(context: Context, id: String) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putString("preset", HrtfPresets.find(id).id).apply()
+    }
+    fun load(context: Context, sampleRate: Int): HrtfProcessor? {
+        val preset = HrtfPresets.find(activeId(context))
+        return if (preset.id == "off") null else HrtfProcessor(preset.speakerAngleDegrees, sampleRate)
+    }
+}
+
+/**
+ * Allocation-free 64-tap stereo FIR convolution. Four HRIR paths are rendered:
+ * left speaker→left/right ear and right speaker→left/right ear.
+ */
+class HrtfProcessor(angleDegrees: Float, sampleRate: Int) {
+    companion object { private const val TAPS = 64 }
+
+    private val angle = angleDegrees.coerceIn(10f, 75f)
+    @Volatile private var rate = sampleRate.coerceAtLeast(8000)
+    private val historyL = FloatArray(TAPS)
+    private val historyR = FloatArray(TAPS)
+    private var writeIndex = 0
+
+    // Left virtual speaker (-angle) and right virtual speaker (+angle).
+    private var leftToLeft = buildHrir(-angle, -1, rate)
+    private var leftToRight = buildHrir(-angle, 1, rate)
+    private var rightToLeft = buildHrir(angle, -1, rate)
+    private var rightToRight = buildHrir(angle, 1, rate)
+
+    private fun buildHrir(sourceAngle: Float, earSide: Int, sampleRate: Int): FloatArray {
+        val taps = FloatArray(TAPS)
+        val sourceSide = if (sourceAngle < 0f) -1 else 1
+        val farEar = sourceSide != earSide
+        val lateral = sin(Math.toRadians(abs(sourceAngle).toDouble())).coerceIn(0.0, 1.0)
+        val itdSamples = if (farEar) 0.00065 * sampleRate * lateral else 0.0
+        val integerDelay = floor(itdSamples).toInt().coerceIn(0, TAPS - 12)
+        val fraction = itdSamples - integerDelay
+
+        // A one-pole head-shadow response attenuates the far ear's upper spectrum.
+        val cutoff = if (farEar) 15000.0 - 12500.0 * lateral else 17500.0
+        val alpha = (1.0 - exp(-2.0 * PI * cutoff / sampleRate)).coerceIn(0.05, 0.98)
+        val lowPass = FloatArray(TAPS)
+        var previous = 0.0
+        for (i in 0 until TAPS) {
+            val value = alpha * (if (i == 0) 1.0 else 0.0) + (1.0 - alpha) * previous
+            lowPass[i] = value.toFloat()
+            previous = value
+        }
+
+        // Compact pinna-like reflection/notch pattern; intentionally conservative.
+        val pinna = floatArrayOf(1.0f, 0f, 0f, -0.16f, 0f, -0.10f, 0f, 0.06f)
+        val pinnaSum = pinna.sum()
+        for (i in lowPass.indices) {
+            var value = 0.0
+            for (k in pinna.indices) {
+                val source = i - k
+                if (source >= 0) value += lowPass[source] * pinna[k]
+            }
+            val delayed = i + integerDelay
+            if (delayed < TAPS) taps[delayed] += (value * (1.0 - fraction) / pinnaSum).toFloat()
+            if (fraction > 0.0001 && delayed + 1 < TAPS)
+                taps[delayed + 1] += (value * fraction / pinnaSum).toFloat()
+        }
+        return taps
+    }
+
+    fun reset() {
+        historyL.fill(0f)
+        historyR.fill(0f)
+        writeIndex = 0
+    }
+
+    private fun convolve(history: FloatArray, impulse: FloatArray): Float {
+        var sum = 0.0
+        var index = writeIndex
+        for (tap in 0 until TAPS) {
+            sum += history[index] * impulse[tap]
+            index--
+            if (index < 0) index = TAPS - 1
+        }
+        return sum.toFloat()
+    }
+
+    fun process(samples: FloatArray, sampleRate: Int) {
+        if (sampleRate != rate) {
+            rate = sampleRate.coerceAtLeast(8000)
+            leftToLeft = buildHrir(-angle, -1, rate)
+            leftToRight = buildHrir(-angle, 1, rate)
+            rightToLeft = buildHrir(angle, -1, rate)
+            rightToRight = buildHrir(angle, 1, rate)
+            reset()
+        }
+        var i = 0
+        while (i + 1 < samples.size) {
+            val left = samples[i]
+            val right = samples[i + 1]
+            historyL[writeIndex] = if (left.isFinite()) left else 0f
+            historyR[writeIndex] = if (right.isFinite()) right else 0f
+
+            // Two virtual speakers are summed with 6 dB headroom.
+            val outL = (convolve(historyL, leftToLeft) + convolve(historyR, rightToLeft)) * 0.5f
+            val outR = (convolve(historyL, leftToRight) + convolve(historyR, rightToRight)) * 0.5f
+            samples[i] = outL.coerceIn(-1f, 0.999999f)
+            samples[i + 1] = outR.coerceIn(-1f, 0.999999f)
+
+            writeIndex++
+            if (writeIndex == TAPS) writeIndex = 0
+            i += 2
         }
     }
 }
