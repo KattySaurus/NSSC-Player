@@ -241,12 +241,12 @@ private fun NowPlayingScreen(
     val track = state.currentTrack
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-            .padding(horizontal = 18.dp),
+            .padding(horizontal = 22.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Spacer(Modifier.height(4.dp))
         Surface(
-            modifier = Modifier.fillMaxWidth(0.62f).aspectRatio(1f).heightIn(max = 180.dp),
+            modifier = Modifier.fillMaxWidth(0.68f).aspectRatio(1f).heightIn(max = 210.dp),
             shape = RoundedCornerShape(24.dp),
             color = NsscSurfaceHigh
         ) {
