@@ -101,10 +101,13 @@ class PlayerActivity : AppCompatActivity() {
             when (operation) {
                 0x41 -> setVolume(volumePercent + 5)
                 0x42 -> setVolume(volumePercent - 5)
+                // AVRCP PLAY and PAUSE are separate commands, not toggles.
+                // Idempotence prevents duplicate press reports reversing the action.
                 0x44 -> if (!player.isPlaying) togglePlayback()
                 0x45, 0x46 -> if (player.isPlaying) togglePlayback()
                 0x4B -> nextTrack()
                 0x4C -> previousTrack()
+                else -> app.logBus.log("Unhandled AVRCP passthrough operation 0x%02X".format(operation))
             }
         }
     }
