@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.random.Random
 
@@ -47,6 +48,46 @@ class PlaybackQueueTest {
         assertEquals(automaticBeforeQueue - setOf(manualA.id, manualB.id),
             played.drop(1).drop(2).toSet())
         assertNull(queue.next())
+    }
+
+    @Test fun manualQueueViewExcludesAutomaticShuffleTracksAndShuffleResumesAfterQueuedTracks() {
+        val queue = queue()
+        queue.start(tracks, 0, ShuffleScope.LIBRARY, Random(41))
+        val automaticOrder = queue.upcomingSnapshot().map { it.id }
+        val manualA = tracks.first { it.id != queue.current()!!.id }
+        val manualB = tracks.first { it.id != queue.current()!!.id && it.id != manualA.id }
+
+        queue.enqueue(manualA)
+        queue.enqueue(manualB)
+
+        assertEquals(listOf(manualA.id, manualB.id), queue.manualUpcomingSnapshot().map { it.id })
+        assertEquals(listOf(manualA.id, manualB.id), queue.upcomingSnapshot().take(2).map { it.id })
+
+        assertEquals(manualA.id, queue.next()?.id)
+        assertEquals(listOf(manualB.id), queue.manualUpcomingSnapshot().map { it.id })
+        assertEquals(manualB.id, queue.next()?.id)
+        assertTrue(queue.manualUpcomingSnapshot().isEmpty())
+
+        // Once the manual additions have played, playback continues through
+        // the exact same shuffle bag instead of rebuilding or restarting it.
+        assertEquals(automaticOrder.drop(2), queue.upcomingSnapshot().map { it.id })
+    }
+
+    @Test fun manualQueueCanBeReorderedAndRemovedWithoutTouchingShuffleBag() {
+        val queue = queue()
+        queue.start(tracks, 0, ShuffleScope.LIBRARY, Random(17))
+        val current = queue.current()!!
+        val automatic = queue.upcomingSnapshot().map { it.id }
+        val first = tracks.first { it.id != current.id }
+        val second = tracks.first { it.id != current.id && it.id != first.id }
+        queue.enqueue(first)
+        queue.enqueue(second)
+
+        assertEquals(true, queue.moveManualUpcoming(1, 0))
+        assertEquals(listOf(second.id, first.id), queue.manualUpcomingSnapshot().map { it.id })
+        assertEquals(second.id, queue.removeManualUpcoming(0)?.id)
+        assertEquals(listOf(first.id), queue.manualUpcomingSnapshot().map { it.id })
+        assertEquals(automatic.drop(2), queue.upcomingSnapshot().drop(1).map { it.id })
     }
 
     @Test fun manualQueueCountSurvivesRestoreAndDecrementsAsItemsPlay() {
