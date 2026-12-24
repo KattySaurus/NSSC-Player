@@ -145,7 +145,10 @@ class BtstackBackend(private val context: Context, private val hci: UsbHciManage
 
     @Suppress("unused") fun onNativeLog(message: String) = onLog(message)
     @Suppress("unused") fun onNativeRemoteCommand(operationId: Int, pressed: Boolean) {
-        onRemoteCommand?.invoke(operationId, pressed)
+        onLog("AVRCP passthrough received: op=0x%02X %s".format(operationId, if (pressed) "pressed" else "released"))
+        val handler = onRemoteCommand
+        if (handler != null) handler.invoke(operationId, pressed)
+        else onLog("AVRCP command ignored: no player command handler is attached")
     }
     @Suppress("unused") fun onNativeDevice(address: String, name: String, rssi: Int) = onDevice(DiscoveredDevice(address, name, rssi))
     @Suppress("unused") fun onNativeState(state: String) {
