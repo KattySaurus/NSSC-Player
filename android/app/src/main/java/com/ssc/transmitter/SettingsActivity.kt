@@ -184,7 +184,11 @@ class SettingsActivity : AppCompatActivity() {
         // Keep the route back to the player visible even when the settings
         // content is long and the action buttons require scrolling.
         settingsParent.removeView(closeBtn)
-        (statusView.parent as android.view.ViewGroup).addView(closeBtn)
+        (statusView.parent as android.view.ViewGroup).addView(closeBtn,
+            android.widget.LinearLayout.LayoutParams(
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { marginStart = dp(8) })
         (closeBtn as? Button)?.apply {
             text = "← Player"
             textSize = 12f
