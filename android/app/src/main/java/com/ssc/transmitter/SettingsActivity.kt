@@ -181,6 +181,17 @@ class SettingsActivity : AppCompatActivity() {
         diagnosticsPanel.addView(statusCard)
         val closeBtn = findViewById<android.view.View>(R.id.setBtnClose)
         val settingsParent = closeBtn.parent as android.view.ViewGroup
+        // Keep the route back to the player visible even when the settings
+        // content is long and the action buttons require scrolling.
+        settingsParent.removeView(closeBtn)
+        (statusView.parent as android.view.ViewGroup).addView(closeBtn)
+        (closeBtn as? Button)?.apply {
+            text = "← Player"
+            textSize = 12f
+            isAllCaps = false
+            minWidth = 0
+            setPadding(dp(10), paddingTop, dp(10), paddingBottom)
+        }
         settingsParent.addView(settingsActionButton("ReplayGain settings") {
             startActivity(Intent(this@SettingsActivity, ReplayGainActivity::class.java))
         }, settingsParent.indexOfChild(closeBtn))
