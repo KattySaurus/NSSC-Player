@@ -14,7 +14,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 
@@ -104,7 +103,6 @@ class ReplayGainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        hideSystemNavigationBar()
         hideSystemNavigationBar()
     }
 }
