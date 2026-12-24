@@ -18,6 +18,9 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import kotlin.math.roundToInt
 import kotlin.random.Random
 import java.util.concurrent.Executors
@@ -169,8 +172,17 @@ class PlayerActivity : AppCompatActivity() {
         }
     }
 
+    private fun hideSystemNavigationBar() {
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            hide(WindowInsetsCompat.Type.navigationBars())
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        hideSystemNavigationBar()
         volumePercent = prefs.getInt("volumePercent", 100).coerceIn(0, 100)
         replayGainEnabled = prefs.getBoolean("replayGainEnabled", true)
         player.volumePercent = volumePercent
@@ -226,7 +238,7 @@ class PlayerActivity : AppCompatActivity() {
                         refreshUi()
                     },
                     onEqualizer = {
-                        startActivity(Intent(this, PeqActivity::class.java))
+                        startActivity(Intent(this, AudioDspActivity::class.java))
                     },
                     onSettings = {
                         startActivity(Intent(this, SettingsActivity::class.java))
@@ -252,6 +264,7 @@ class PlayerActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        hideSystemNavigationBar()
         val savedReplayGain = prefs.getBoolean("replayGainEnabled", true)
         if (savedReplayGain != replayGainEnabled) setReplayGainEnabled(savedReplayGain)
         app.logBus.addStatusListener(statusListener)
