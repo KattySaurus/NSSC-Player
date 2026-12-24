@@ -174,16 +174,6 @@ private fun TopBar(state: PlayerUiState, onEqualizer: () -> Unit, onSettings: ()
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(9.dp)
     ) {
-        Surface(
-            modifier = Modifier.size(38.dp),
-            color = NsscSurfaceHigh,
-            shape = RoundedCornerShape(12.dp)
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(Icons.Rounded.GraphicEq, contentDescription = "NSSC",
-                    tint = NsscAccent, modifier = Modifier.size(25.dp))
-            }
-        }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
             Text("NSSC", fontSize = 22.sp, fontWeight = FontWeight.Black,
                 letterSpacing = 1.35.sp, maxLines = 1, softWrap = false)
@@ -237,13 +227,15 @@ private fun NowPlayingScreen(
     ) {
         Spacer(Modifier.height(4.dp))
         Surface(
-            modifier = Modifier.fillMaxWidth(0.68f).aspectRatio(1f).heightIn(max = 210.dp),
+            modifier = Modifier.fillMaxWidth(0.90f).aspectRatio(1f).heightIn(max = 350.dp),
             shape = RoundedCornerShape(24.dp),
             color = NsscSurfaceHigh
         ) {
             if (track?.largeArt != null) {
                 Image(track.largeArt!!.asImageBitmap(), contentDescription = "Album artwork",
-                    modifier = Modifier.fillMaxSize())
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                    filterQuality = androidx.compose.ui.graphics.FilterQuality.High)
             } else {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(Icons.Rounded.Album, null, tint = Color(0xFF59616E),
