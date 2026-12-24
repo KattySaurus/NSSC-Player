@@ -93,7 +93,7 @@ class AudioDspProcessor(preset: AudioDspPreset, sampleRate: Int) {
         val gbHi = feedDb / 6.0 - 3.0
         val gLo = Math.pow(10.0, gbLo / 20.0)
         val gHi = 1.0 - Math.pow(10.0, gbHi / 20.0)
-        val fcHi = cutoff * Math.pow(2.0, (gbLo - 20.0 * (20.0 * kotlin.math.log10(gHi))) / 12.0)
+        val fcHi = cutoff * Math.pow(2.0, (gbLo - 20.0 * kotlin.math.log10(gHi)) / 12.0)
         val xLo = exp(-2.0 * PI * cutoff / rate)
         val xHi = exp(-2.0 * PI * fcHi / rate)
         return CrossfeedCoefficients(
