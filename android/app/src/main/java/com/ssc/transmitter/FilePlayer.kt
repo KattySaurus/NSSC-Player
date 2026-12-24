@@ -32,6 +32,9 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
         // Prime with enough PCM to absorb background scheduling and storage stalls.
         // Reads now block until data or a terminal state; a 200 ms deadline caused false underruns.
         private const val STARTUP_BUFFER_MS = 750L
+        // After a genuine UHQ ring underrun, rebuild a useful safety margin before
+        // restarting the media clock instead of resuming on a single 9 ms frame.
+        private const val RECOVERY_BUFFER_MS = 250L
         private const val WAIT_LOG_INTERVAL_MS = 5_000L
         private const val MAX_PCM_STALL_MS = 15_000L
     }
@@ -90,6 +93,7 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
     private var ringRead = 0
     private var ringCount = 0
     private var ringPrimed = false
+    private var ringEverPrimed = false
     private val ringLock = Object()
     @Volatile var pcmSamplesWritten: Long = 0
         private set
@@ -311,6 +315,7 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
             intRing = if (directInt32) IntArray(ringSamples) else IntArray(0)
             ringWrite = 0; ringRead = 0; ringCount = 0
             ringPrimed = false
+            ringEverPrimed = false
             pcmSamplesWritten = 0
             pcmSamplesRead = 0
             lastPcmWriteNs = System.nanoTime()
@@ -320,7 +325,7 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
             val initialSkip = (positionBaseMs * sampleRate / 1000L).coerceAtLeast(0L)
             diagnostic("Using bundled libFLAC decoder: $fileName, mime=$mime, STREAMINFO=${flacBits}-bit, source=$sampleRate Hz/$channels channels, seek=${positionBaseMs}ms, path=${if (directInt32) "direct signed-24" else if (flac24Bit) "SoXR -> signed-24 staging" else "libFLAC integer -> float/resampler"}, SSC input=${if (targetRateHz == 96000) "24-bit UHQ" else "24-to-16-bit HiFi"}")
             decodeThread = Thread({
-                try { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO) }
+                try { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_AUDIO) }
                 catch (_: Exception) {}
                 decodeFlacLoop(uri, initialSkip)
             }, "flac-decode").apply {
@@ -369,6 +374,7 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
         intRing = IntArray(0)
         ringWrite = 0; ringRead = 0; ringCount = 0
         ringPrimed = false
+        ringEverPrimed = false
         pcmSamplesWritten = 0
         pcmSamplesRead = 0
         lastPcmWriteNs = System.nanoTime()
@@ -855,8 +861,9 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
         var notifyFinished = false
         var decoderStallMessage: String? = null
         synchronized(ringLock) {
+            val initialOrRecoveryMs = if (ringEverPrimed) RECOVERY_BUFFER_MS else STARTUP_BUFFER_MS
             val primeSamples = minOf(intRing.size,
-                (targetRate.toLong() * 2L * STARTUP_BUFFER_MS / 1_000L).toInt())
+                (targetRate.toLong() * 2L * initialOrRecoveryMs / 1_000L).toInt())
             var fullFrameReady = false
             var waitingSinceNs = 0L
             var lastWaitLogNs = 0L
@@ -876,10 +883,15 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
                     ringCount = 0; pcmSamplesRead += available.toLong(); ringLock.notifyAll()
                     delivered = available > 0; break
                 }
+                if (ringPrimed && ringCount < dst.size && !terminal) {
+                    ringPrimed = false
+                    diagnostic("Signed-24 PCM underrun; rebuffering to ${if (ringEverPrimed) RECOVERY_BUFFER_MS else STARTUP_BUFFER_MS} ms")
+                }
                 val required = if (ringPrimed || terminal) dst.size else primeSamples
                 if (ringCount >= required) {
                     if (!ringPrimed) {
                         ringPrimed = true
+                        ringEverPrimed = true
                         diagnostic("Signed-24 PCM ring primed: " +
                             (ringCount * 100 / intRing.size) + "% buffered")
                     }
