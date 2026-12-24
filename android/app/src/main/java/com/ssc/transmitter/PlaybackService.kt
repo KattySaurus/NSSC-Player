@@ -362,14 +362,25 @@ class PlaybackService : Service() {
     private fun acquirePlaybackWakeLock() {
         try {
             val lock = wakeLock ?: return
-            if (!lock.isHeld) lock.acquire()
+            if (!lock.isHeld) {
+                lock.acquire()
+                (application as SscApp).logBus.log("Playback partial wake lock acquired; screenInteractive=" +
+                    getSystemService(PowerManager::class.java).isInteractive)
+            }
         } catch (e: Exception) {
             (application as SscApp).logBus.log("Playback wake lock failed: ${e.message}")
         }
     }
 
     private fun releasePlaybackWakeLock() {
-        try { wakeLock?.let { if (it.isHeld) it.release() } } catch (_: Exception) {}
+        try {
+            wakeLock?.let {
+                if (it.isHeld) {
+                    it.release()
+                    (application as SscApp).logBus.log("Playback partial wake lock released")
+                }
+            }
+        } catch (_: Exception) {}
     }
 
     private fun createNotificationChannel() {
@@ -386,6 +397,8 @@ class PlaybackService : Service() {
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         // Do not stop: playback is intentionally independent of the UI task.
+        (application as SscApp).logBus.log(
+            "Player task removed; keeping playback service alive (playing=$playing, wakeLockHeld=${wakeLock?.isHeld == true})")
         super.onTaskRemoved(rootIntent)
     }
 
