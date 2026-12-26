@@ -71,8 +71,8 @@ class A2dpSource(
         }
     }
 
-    @Volatile var mode: Mode = MODE_UHQ96
-    @Volatile var bitrate: Int = MODE_UHQ96.defaultBitrate
+    @Volatile var mode: Mode = MODE_HIFI48
+    @Volatile var bitrate: Int = MODE_HIFI48.defaultBitrate
     @Volatile var pcmSource: PcmSource? = null
     @Volatile var autoReconnect = true
     @Volatile private var intentionalDisconnect = false
