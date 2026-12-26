@@ -196,12 +196,17 @@ static void java_remote_command(uint8_t operation_id, uint8_t pressed) {
 }
 
 static void avrcp_target_event_handler(uint8_t packet_type, uint16_t channel, uint8_t *packet, uint16_t size) {
-    (void)channel;
     if (packet_type != HCI_EVENT_PACKET || size < 3 || packet[0] != HCI_EVENT_AVRCP_META) return;
     const uint8_t subevent = hci_event_avrcp_meta_get_subevent_code(packet);
     if (subevent == AVRCP_SUBEVENT_OPERATION && size >= 7) {
-        java_remote_command(avrcp_subevent_operation_get_operation_id(packet),
-                            avrcp_subevent_operation_get_button_pressed(packet));
+        const uint8_t operation = avrcp_subevent_operation_get_operation_id(packet);
+        const uint8_t pressed = avrcp_subevent_operation_get_button_pressed(packet);
+        char line[128];
+        snprintf(line, sizeof(line),
+                 "AVRCP Target operation received: cid=0x%04X operation=0x%02X pressed=%u",
+                 channel, operation, pressed);
+        nssc_log(line);
+        java_remote_command(operation, pressed);
     }
 }
 
