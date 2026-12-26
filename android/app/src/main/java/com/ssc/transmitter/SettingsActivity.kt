@@ -194,7 +194,7 @@ class SettingsActivity : AppCompatActivity() {
         statusCard = TextView(this).apply {
             textSize = 11f
             typeface = android.graphics.Typeface.MONOSPACE
-            setTextColor(0xFFB0BEC5.toInt())
+            setTextColor(getColor(R.color.text_secondary))
             setPadding(0, 8, 0, 0)
             text = "status: starting"
         }
@@ -203,14 +203,14 @@ class SettingsActivity : AppCompatActivity() {
             visibility = android.view.View.GONE
             setPadding(dp(14), dp(10), dp(14), dp(10))
             background = android.graphics.drawable.GradientDrawable().apply {
-                setColor(0xFF171A20.toInt())
+                setColor(getColor(R.color.surface))
                 cornerRadius = dp(16).toFloat()
             }
         }
         statusCard = TextView(this).apply {
             textSize = 11f
             typeface = android.graphics.Typeface.MONOSPACE
-            setTextColor(0xFFB0B7C2.toInt())
+            setTextColor(getColor(R.color.text_secondary))
             setPadding(0, dp(4), 0, dp(10))
             text = "status: starting"
         }
@@ -220,8 +220,8 @@ class SettingsActivity : AppCompatActivity() {
             textSize = 13f
             isAllCaps = false
             minHeight = dp(44)
-            backgroundTintList = android.content.res.ColorStateList.valueOf(0xFF222630.toInt())
-            setTextColor(0xFFB8F36B.toInt())
+            backgroundTintList = android.content.res.ColorStateList.valueOf(getColor(R.color.surface_raised))
+            setTextColor(getColor(R.color.brand))
             setOnClickListener { copyDiagnostics() }
         })
         val toolsButton = android.widget.Button(this).apply {
@@ -229,8 +229,8 @@ class SettingsActivity : AppCompatActivity() {
             textSize = 13f
             isAllCaps = false
             minHeight = dp(48)
-            backgroundTintList = android.content.res.ColorStateList.valueOf(0xFF222630.toInt())
-            setTextColor(0xFFB8F36B.toInt())
+            backgroundTintList = android.content.res.ColorStateList.valueOf(getColor(R.color.surface_raised))
+            setTextColor(getColor(R.color.brand))
             setOnClickListener { anchor ->
                 val menu = android.widget.PopupMenu(this@SettingsActivity, anchor)
                 menu.menu.add("Diagnostics & troubleshooting").setOnMenuItemClickListener {
@@ -257,8 +257,49 @@ class SettingsActivity : AppCompatActivity() {
         }
         val settingsParent = statusView.parent as android.view.ViewGroup
         val statusIndex = settingsParent.indexOfChild(statusView)
-        settingsParent.addView(toolsButton, statusIndex + 1)
-        settingsParent.addView(diagnosticsPanel, statusIndex + 2)
+        val appearancePanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(getColor(R.color.surface))
+                cornerRadius = dp(16).toFloat()
+                setStroke(dp(1), getColor(R.color.outline))
+            }
+        }
+        appearancePanel.addView(TextView(this).apply {
+            text = "APPEARANCE"
+            textSize = 11f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTextColor(getColor(R.color.brand_variant))
+        })
+        appearancePanel.addView(TextView(this).apply {
+            text = "Choose how NSSC looks"
+            textSize = 13f
+            setTextColor(getColor(R.color.text_secondary))
+            setPadding(0, dp(4), 0, dp(8))
+        })
+        val appearanceSpinner = Spinner(this).apply {
+            adapter = ArrayAdapter(this@SettingsActivity, android.R.layout.simple_spinner_dropdown_item,
+                listOf("System default", "Light", "Dark"))
+            val saved = prefs.getString(AppAppearance.PREF_KEY, AppAppearance.SYSTEM)
+            setSelection(when (saved) { AppAppearance.LIGHT -> 1; AppAppearance.DARK -> 2; else -> 0 })
+        }
+        appearancePanel.addView(appearanceSpinner,
+            LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(48)))
+        appearanceSpinner.setOnItemSelectedListener(object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) = Unit
+            override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: android.view.View?, position: Int, id: Long) {
+                val mode = when (position) { 1 -> AppAppearance.LIGHT; 2 -> AppAppearance.DARK; else -> AppAppearance.SYSTEM }
+                if (prefs.getString(AppAppearance.PREF_KEY, AppAppearance.SYSTEM) != mode) {
+                    prefs.edit().putString(AppAppearance.PREF_KEY, mode).apply()
+                    AppAppearance.apply(this@SettingsActivity)
+                    app.logBus.log("Appearance changed: $mode")
+                }
+            }
+        })
+        settingsParent.addView(appearancePanel, statusIndex + 1)
+        settingsParent.addView(toolsButton, statusIndex + 2)
+        settingsParent.addView(diagnosticsPanel, statusIndex + 3)
         deviceList = findViewById(R.id.setDeviceList)
         scanList = findViewById(R.id.setScanList)
         // Headphone discovery and pairing live in the dedicated Bluetooth tab.
@@ -269,7 +310,7 @@ class SettingsActivity : AppCompatActivity() {
         connectButton = findViewById(R.id.setBtnConnect)
         pairingHint = TextView(this).apply {
             textSize = 12f
-            setTextColor(0xFFB0BEC5.toInt())
+            setTextColor(getColor(R.color.text_secondary))
             setPadding(0, (6 * resources.displayMetrics.density).toInt(), 0, (8 * resources.displayMetrics.density).toInt())
             text = "Select your headphones below, then tap Pair & connect."
         }
@@ -608,8 +649,8 @@ class SettingsActivity : AppCompatActivity() {
                 setRadius(dp(13).toFloat())
                 setCardElevation(0f)
                 setStrokeWidth(dp(if (selected) 2 else 1))
-                setStrokeColor(if (selected) 0xFFB8F36B.toInt() else 0xFF303742.toInt())
-                setCardBackgroundColor(if (selected) 0xFF202A1B.toInt() else 0xFF171A20.toInt())
+                setStrokeColor(if (selected) getColor(R.color.brand) else getColor(R.color.outline))
+                setCardBackgroundColor(if (selected) getColor(R.color.surface_raised) else getColor(R.color.surface))
                 isClickable = true
                 isFocusable = true
                 contentDescription = "${mode.name}, ${if (selected) "selected" else "not selected"}"
@@ -623,7 +664,7 @@ class SettingsActivity : AppCompatActivity() {
             val marker = TextView(this).apply {
                 text = if (selected) "●" else "○"
                 textSize = 19f
-                setTextColor(if (selected) 0xFFB8F36B.toInt() else 0xFF7D8794.toInt())
+                setTextColor(if (selected) getColor(R.color.brand) else getColor(R.color.text_secondary))
                 setPadding(0, 0, dp(12), 0)
             }
             val textColumn = LinearLayout(this).apply {
@@ -639,12 +680,12 @@ class SettingsActivity : AppCompatActivity() {
                 }
                 textSize = 14f
                 setTypeface(typeface, android.graphics.Typeface.BOLD)
-                setTextColor(0xFFF2F3F5.toInt())
+                setTextColor(getColor(R.color.text_primary))
             }
             val detail = TextView(this).apply {
                 text = "${mode.bitsPerSample}-bit PCM  ·  ${mode.bitrates.joinToString(" / ") { "${it / 1000}" }} kbps"
                 textSize = 11f
-                setTextColor(0xFF9AA1AD.toInt())
+                setTextColor(getColor(R.color.text_secondary))
                 setPadding(0, dp(3), 0, 0)
             }
             textColumn.addView(title)
