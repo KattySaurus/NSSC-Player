@@ -126,7 +126,13 @@ class SscApp : Application() {
                 }
                 logBus.status("BTstack: $state")
                 logBus.log("BTstack state: $state")
-            })
+            }).apply {
+                // The BTstack host is application-scoped, so AVRCP commands
+                // must not depend on PlayerActivity being created or resumed.
+                onRemoteCommand = { operation, pressed ->
+                    PlaybackService.handleAvrcpOperation(operation, pressed)
+                }
+            }
     }
 
     /** Switch controller ownership from the legacy protocol engine to BTstack. */
