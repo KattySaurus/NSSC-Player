@@ -4,12 +4,12 @@
 
 NSSC Player is an experimental Android music player that sends local audio to compatible Samsung Galaxy Buds using Samsung Seamless Codec (SSC). It uses an external USB Bluetooth HCI adapter and its own Bluetooth host/transport path instead of Android's built-in Bluetooth audio pipeline.
 
-> **v0.8.0 — public beta.** This is an early release. Hardware compatibility is limited, and some features still need broader real-device testing.
+> **v1.0.0 — stable baseline.** This branch is based on the public v1.0.0 release, with a small UI polish pass and SSC HiFi as the default mode.
 
 ## Features
 
 - SSC **Standard** — 44.1 or 48 kHz, 16-bit.
-- SSC **HiFi** — 48 kHz, 24-bit.
+- SSC **HiFi** — 48 kHz, 24-bit (default).
 - SSC **UHQ** — 96 kHz, 24-bit.
 - Local music library and folder browsing.
 - Playback queue, queue reordering, shuffle and folder-scoped playback.
@@ -52,6 +52,7 @@ An earlier development APK may not accept an in-place update if it was signed wi
 - Adapter and earbud compatibility is not universal.
 - USB power, OTG behaviour and background-process policies vary by phone.
 - Automated CI build and unit tests do not replace testing across Android devices and hardware combinations.
+- Earbud AVRCP touch controls are not currently working; use Android's normal media-session controls instead.
 - The in-app updater requires a public repository and a published stable release.
 
 ## Troubleshooting and feedback
