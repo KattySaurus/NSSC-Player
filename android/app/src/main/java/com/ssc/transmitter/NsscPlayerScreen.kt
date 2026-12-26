@@ -148,7 +148,7 @@ fun NsscPlayerScreen(
             modifier = Modifier.fillMaxSize().padding(insets)
                 .background(NsscBackground)
         ) {
-            TopBar(state, onEqualizer, onSettings, onSleepTimer)
+            TopBar(onEqualizer, onSettings, onSleepTimer)
             when (state.tab) {
                 PlayerTab.NOW_PLAYING -> NowPlayingScreen(
                     state, onPlayPause, onPrevious, onNext, onSeek, onVolume, onReplayGainChange,
@@ -167,43 +167,42 @@ fun NsscPlayerScreen(
 }
 
 @Composable
-private fun TopBar(state: PlayerUiState, onEqualizer: () -> Unit, onSettings: () -> Unit,
+private fun TopBar(onEqualizer: () -> Unit, onSettings: () -> Unit,
                    onSleepTimer: (Int) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 2.dp, bottom = 2.dp),
-        verticalAlignment = Alignment.CenterVertically
+        Modifier.fillMaxWidth().padding(start = 18.dp, end = 14.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(0.dp)) {
-            Text("NSSC", fontSize = 22.sp, fontWeight = FontWeight.Black,
-                letterSpacing = 1.2.sp, maxLines = 1, softWrap = false)
+        Surface(
+            modifier = Modifier.size(42.dp),
+            color = NsscSurfaceHigh,
+            shape = RoundedCornerShape(14.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.GraphicEq, contentDescription = null,
+                    tint = NsscAccent, modifier = Modifier.size(25.dp))
+            }
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text("NSSC", fontSize = 21.sp, fontWeight = FontWeight.Black,
+                letterSpacing = 1.15.sp, maxLines = 1, softWrap = false)
             Text("SSC but without the Samsung", fontSize = 10.sp,
                 color = NsscMuted, maxLines = 1, softWrap = false)
         }
-        Surface(
-            color = if (state.adapterReady) Color(0xFF20321A) else NsscSurfaceHigh,
-            shape = CircleShape
-        ) {
-            Row(Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Box(Modifier.size(7.dp).clip(CircleShape)
-                    .background(if (state.adapterReady) NsscAccent else NsscMuted))
-                Text(when {
-                    !state.adapterReady -> "USB OFF"
-                    state.sscReady -> "USB · SSC READY"
-                    state.btstackReady -> "USB · BTSTACK READY"
-                    else -> "USB READY"
-                }, fontSize = 9.sp, fontWeight = FontWeight.Bold,
-                    color = if (state.sscReady) NsscAccent else NsscMuted)
+        Surface(color = NsscSurface, shape = RoundedCornerShape(13.dp)) {
+            IconButton(onClick = onEqualizer, modifier = Modifier.size(42.dp)) {
+                Icon(Icons.Rounded.Equalizer, contentDescription = "Equalizer",
+                    tint = NsscAccent, modifier = Modifier.size(21.dp))
             }
-        }
-        IconButton(onClick = onEqualizer) {
-            Icon(Icons.Rounded.Equalizer, contentDescription = "Equalizer", tint = NsscAccent)
         }
         var timerDialog by remember { mutableStateOf(false) }
         var timerMinutes by remember { mutableFloatStateOf(30f) }
-        IconButton(onClick = { timerDialog = true }) {
-            Icon(Icons.Rounded.Bedtime, contentDescription = "Sleep timer", tint = NsscMuted)
+        Surface(color = NsscSurface, shape = RoundedCornerShape(13.dp)) {
+            IconButton(onClick = { timerDialog = true }, modifier = Modifier.size(42.dp)) {
+                Icon(Icons.Rounded.Bedtime, contentDescription = "Sleep timer",
+                    tint = NsscMuted, modifier = Modifier.size(20.dp))
+            }
         }
         if (timerDialog) {
             AlertDialog(
@@ -237,8 +236,11 @@ private fun TopBar(state: PlayerUiState, onEqualizer: () -> Unit, onSettings: ()
                 }
             )
         }
-        IconButton(onClick = onSettings) {
-            Icon(Icons.Rounded.Settings, contentDescription = "Settings", tint = NsscMuted)
+        Surface(color = NsscSurface, shape = RoundedCornerShape(13.dp)) {
+            IconButton(onClick = onSettings, modifier = Modifier.size(42.dp)) {
+                Icon(Icons.Rounded.Settings, contentDescription = "Settings",
+                    tint = NsscMuted, modifier = Modifier.size(20.dp))
+            }
         }
     }
 }
@@ -385,9 +387,6 @@ private fun NowPlayingScreen(
                 activeTrackColor = NsscAccent
             )
         )
-        Text("Use your Buds' touch and volume controls too. NSSC responds to AVRCP play/pause, next, previous and volume commands.",
-            color = NsscMuted, fontSize = 10.sp,
-            modifier = Modifier.fillMaxWidth().padding(top = 2.dp))
         Row(
             Modifier.fillMaxWidth().padding(top = 4.dp),
             verticalAlignment = Alignment.CenterVertically
