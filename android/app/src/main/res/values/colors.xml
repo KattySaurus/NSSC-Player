@@ -1,13 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="brand">#B8F36B</color>
-    <color name="brand_variant">#D1F7A0</color>
-    <color name="bg">#0D0F12</color>
-    <color name="surface">#171A20</color>
-    <color name="surface_raised">#222630</color>
-    <color name="outline">#303640</color>
-    <color name="section">#9AA1AD</color>
-    <color name="text_primary">#F2F3F5</color>
-    <color name="text_secondary">#B0B7C2</color>
-    <color name="ic_launcher_background">#0D0F12</color>
+<color name="brand">#527A20</color><color name="brand_variant">#527A20</color><color name="bg">#F5F6F8</color><color name="surface">#FFFFFF</color><color name="surface_raised">#EEF0F3</color><color name="outline">#D7DBE2</color><color name="section">#586170</color><color name="text_primary">#171A20</color><color name="text_secondary">#596273</color><color name="ic_launcher_background">#F5F6F8</color>
 </resources>
