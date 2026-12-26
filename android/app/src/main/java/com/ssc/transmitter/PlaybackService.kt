@@ -83,6 +83,23 @@ class PlaybackService : Service() {
             runningService?.syncVolume(percent)
         }
 
+        /**
+         * Forward commands received by BTstack's AVRCP Target into Android's
+         * standard MediaSession transport controls. This keeps one command path
+         * for earbud buttons, lock-screen controls, notification controls and
+         * other Android media controllers.
+         */
+        fun handleAvrcpOperation(operation: Int, pressed: Boolean) {
+            if (!pressed) return
+            val service = runningService
+            if (service == null) {
+                SscApp.instance.logBus.log(
+                    "AVRCP operation ignored: NSSC MediaSession is not active (operation=0x${operation.toString(16)})")
+                return
+            }
+            service.forwardAvrcpOperation(operation)
+        }
+
         fun setSleepTimer(context: Context, minutes: Int) {
             context.startService(Intent(context, PlaybackService::class.java).apply {
                 action = ACTION_SET_SLEEP_TIMER
@@ -231,6 +248,25 @@ class PlaybackService : Service() {
             ACTION_COMMAND -> dispatchCommand(intent.getStringExtra(EXTRA_COMMAND) ?: "")
         }
         return START_NOT_STICKY
+    }
+
+    private fun forwardAvrcpOperation(operation: Int) {
+        val controller = session.controller
+        when (operation) {
+            0x41 -> controller.adjustVolume(AudioManager.ADJUST_RAISE, 0)
+            0x42 -> controller.adjustVolume(AudioManager.ADJUST_LOWER, 0)
+            0x44 -> controller.transportControls.play()
+            0x45, 0x46 -> controller.transportControls.pause()
+            0x4B -> controller.transportControls.skipToNext()
+            0x4C -> controller.transportControls.skipToPrevious()
+            else -> {
+                (application as SscApp).logBus.log(
+                    "AVRCP operation not mapped to MediaSession: 0x${operation.toString(16)}")
+                return
+            }
+        }
+        (application as SscApp).logBus.log(
+            "AVRCP operation 0x${operation.toString(16)} forwarded to Android MediaSession")
     }
 
     private fun updateMetadata() {
