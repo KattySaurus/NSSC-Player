@@ -39,6 +39,12 @@ class PlayerActivity : AppCompatActivity() {
     private var pausedPositionMs = 0L
     private var absoluteVolumeActive = false
     private var currentFolder = ""
+    private val savedTab: PlayerTab
+        get() = when (prefs.getString("lastPlayerTab", PlayerTab.NOW_PLAYING.name)) {
+            PlayerTab.LIBRARY.name -> PlayerTab.LIBRARY
+            PlayerTab.BLUETOOTH.name -> PlayerTab.BLUETOOTH
+            else -> PlayerTab.NOW_PLAYING
+        }
     private var sourceSpecs = ""
     private var volumePercent = 100
     private var replayGainEnabled = true
@@ -155,6 +161,8 @@ class PlayerActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        currentFolder = prefs.getString("lastLibraryFolder", "") ?: ""
+        ui.value = ui.value.copy(tab = savedTab)
         volumePercent = prefs.getInt("volumePercent", 30).coerceIn(0, 100)
         replayGainEnabled = prefs.getBoolean("replayGainEnabled", true)
         player.volumePercent = volumePercent
@@ -170,7 +178,10 @@ class PlayerActivity : AppCompatActivity() {
             NsscPlayerTheme {
                 NsscPlayerScreen(
                     state = ui.value,
-                    onTabChange = { ui.value = ui.value.copy(tab = it) },
+                    onTabChange = {
+                        ui.value = ui.value.copy(tab = it)
+                        prefs.edit().putString("lastPlayerTab", it.name).apply()
+                    },
                     onPlayPause = ::togglePlayback,
                     onPrevious = ::previousTrack,
                     onNext = ::nextTrack,
@@ -196,6 +207,7 @@ class PlayerActivity : AppCompatActivity() {
                     },
                     onFolderClick = { path ->
                         currentFolder = path
+                        prefs.edit().putString("lastLibraryFolder", path).apply()
                         refreshUi()
                         loadVisibleTrackArtwork()
                     },
