@@ -33,12 +33,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 
-private val NsscBackground = Color(0xFF0D0F12)
-private val NsscSurface = Color(0xFF171A20)
-private val NsscSurfaceHigh = Color(0xFF222630)
-private val NsscAccent = Color(0xFFB8F36B)
-private val NsscText = Color(0xFFF2F3F5)
-private val NsscMuted = Color(0xFF9AA1AD)
+@Composable private val NsscBackground: Color get() = MaterialTheme.colorScheme.background
+@Composable private val NsscSurface: Color get() = MaterialTheme.colorScheme.surface
+@Composable private val NsscSurfaceHigh: Color get() = MaterialTheme.colorScheme.surfaceVariant
+@Composable private val NsscAccent: Color get() = MaterialTheme.colorScheme.primary
+@Composable private val NsscText: Color get() = MaterialTheme.colorScheme.onSurface
+@Composable private val NsscMuted: Color get() = MaterialTheme.colorScheme.onSurfaceVariant
 
 enum class PlayerTab { NOW_PLAYING, LIBRARY, BLUETOOTH }
 
@@ -73,16 +73,18 @@ data class PlayerUiState(
 
 @Composable
 fun NsscPlayerTheme(content: @Composable () -> Unit) {
-    val colors = darkColorScheme(
-        primary = NsscAccent,
-        onPrimary = Color(0xFF17200D),
-        secondary = Color(0xFF9BC7FF),
-        background = NsscBackground,
-        surface = NsscSurface,
-        surfaceVariant = NsscSurfaceHigh,
-        onBackground = NsscText,
-        onSurface = NsscText,
-        onSurfaceVariant = NsscMuted
+    val colors = if (androidx.compose.foundation.isSystemInDarkTheme()) darkColorScheme(
+        primary = Color(0xFFB8F36B), onPrimary = Color(0xFF17200D),
+        secondary = Color(0xFF9BC7FF), background = Color(0xFF0D0F12),
+        surface = Color(0xFF171A20), surfaceVariant = Color(0xFF222630),
+        onBackground = Color(0xFFF2F3F5), onSurface = Color(0xFFF2F3F5),
+        onSurfaceVariant = Color(0xFF9AA1AD)
+    ) else lightColorScheme(
+        primary = Color(0xFF527A20), onPrimary = Color.White,
+        secondary = Color(0xFF315F91), background = Color(0xFFF5F6F8),
+        surface = Color.White, surfaceVariant = Color(0xFFEEF0F3),
+        onBackground = Color(0xFF171A20), onSurface = Color(0xFF171A20),
+        onSurfaceVariant = Color(0xFF596273)
     )
     MaterialTheme(colorScheme = colors, content = content)
 }
