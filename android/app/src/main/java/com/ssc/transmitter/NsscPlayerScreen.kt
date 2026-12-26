@@ -33,12 +33,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 
-@Composable private val NsscBackground: Color get() = MaterialTheme.colorScheme.background
-@Composable private val NsscSurface: Color get() = MaterialTheme.colorScheme.surface
-@Composable private val NsscSurfaceHigh: Color get() = MaterialTheme.colorScheme.surfaceVariant
-@Composable private val NsscAccent: Color get() = MaterialTheme.colorScheme.primary
-@Composable private val NsscText: Color get() = MaterialTheme.colorScheme.onSurface
-@Composable private val NsscMuted: Color get() = MaterialTheme.colorScheme.onSurfaceVariant
+private val NsscBackground: Color @Composable get() = MaterialTheme.colorScheme.background
+private val NsscSurface: Color @Composable get() = MaterialTheme.colorScheme.surface
+private val NsscSurfaceHigh: Color @Composable get() = MaterialTheme.colorScheme.surfaceVariant
+private val NsscAccent: Color @Composable get() = MaterialTheme.colorScheme.primary
+private val NsscText: Color @Composable get() = MaterialTheme.colorScheme.onSurface
+private val NsscMuted: Color @Composable get() = MaterialTheme.colorScheme.onSurfaceVariant
 
 enum class PlayerTab { NOW_PLAYING, LIBRARY, BLUETOOTH }
 
