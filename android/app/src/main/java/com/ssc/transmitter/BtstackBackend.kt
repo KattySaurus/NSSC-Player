@@ -1,6 +1,8 @@
 package com.ssc.transmitter
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.os.Process
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
@@ -22,6 +24,11 @@ class BtstackBackend(private val context: Context, private val hci: UsbHciManage
     private val audioRunning = AtomicBoolean(false)
     private val audioGeneration = AtomicLong(0)
     private val audioLifecycleLock = Any()
+    private val reconnectHandler = Handler(Looper.getMainLooper())
+    private val reconnectDelaysMs = longArrayOf(1_500L, 3_000L, 5_000L, 8_000L, 12_000L, 20_000L, 30_000L, 30_000L)
+    @Volatile private var reconnectAttempts = 0
+    @Volatile private var hasConnectedBefore = false
+    @Volatile private var reconnectTask: Runnable? = null
     @Volatile private var audioThread: Thread? = null
     @Volatile var onRemoteCommand: ((Int, Boolean) -> Unit)? = null
     @Volatile var hostReady: Boolean = false
@@ -106,7 +113,9 @@ class BtstackBackend(private val context: Context, private val hci: UsbHciManage
     @Synchronized fun stop() {
         if (!running) return
         pendingReconnectAddress = null
+        cancelAutomaticReconnect()
         lastConnectedAddress = null
+        hasConnectedBefore = false
         hostReady = false
         streamReady = false
         mediaMtu = 0
@@ -157,6 +166,13 @@ class BtstackBackend(private val context: Context, private val hci: UsbHciManage
             mediaMtu = 0
             stopAudio()
         }
+        if (state.contains("disconnected", ignoreCase = true) ||
+            state.contains("Bluetooth connection failed", ignoreCase = true) ||
+            state.contains("A2DP signalling released", ignoreCase = true)) {
+            if (hasConnectedBefore && lastConnectedAddress != null) {
+                scheduleAutomaticReconnect(state)
+            }
+        }
         onState(state)
         // A mode change cannot be applied to an already-open AVDTP stream.
         // Wait for the ACL disconnect completion before reconnecting so BTstack
@@ -173,6 +189,9 @@ class BtstackBackend(private val context: Context, private val hci: UsbHciManage
         }
     }
     @Suppress("unused") fun onNativeStreamStarted(mtu: Int) {
+        hasConnectedBefore = true
+        reconnectAttempts = 0
+        cancelAutomaticReconnect()
         mediaMtu = mtu
         streamReady = true
         hci.rawTraceEnabled = false
@@ -498,14 +517,50 @@ class BtstackBackend(private val context: Context, private val hci: UsbHciManage
     fun startInquiry(durationUnits: Int = 4): Boolean =
         running && nativeStartInquiry(durationUnits.coerceIn(2, 20)) != 0
     fun stopInquiry() { if (running) nativeStopInquiry() }
+    private fun cancelAutomaticReconnect() {
+        reconnectTask?.let { reconnectHandler.removeCallbacks(it) }
+        reconnectTask = null
+    }
+
+    private fun scheduleAutomaticReconnect(reason: String) {
+        if (!running || !hasConnectedBefore) return
+        val address = lastConnectedAddress ?: return
+        if (reconnectTask != null) return
+        if (reconnectAttempts >= reconnectDelaysMs.size) {
+            onLog("Automatic reconnect stopped after ${reconnectAttempts} attempts; reconnect manually (last event: $reason)")
+            return
+        }
+        val delay = reconnectDelaysMs[reconnectAttempts]
+        reconnectAttempts++
+        onLog("Bluetooth link lost ($reason); retrying the saved paired device in ${delay} ms (attempt $reconnectAttempts/${reconnectDelaysMs.size})")
+        val task = Runnable {
+            reconnectTask = null
+            if (!running || lastConnectedAddress != address || !hasConnectedBefore) return@Runnable
+            hci.rawTraceEnabled = true
+            if (nativeConnect(address) == 0) {
+                onLog("Automatic reconnect request could not be queued; will retry")
+                scheduleAutomaticReconnect("reconnect request rejected")
+            } else {
+                onLog("Automatic reconnect request queued for $address; waiting for BTstack connection result")
+            }
+        }
+        reconnectTask = task
+        reconnectHandler.postDelayed(task, delay)
+    }
+
     fun connect(address: String): Boolean {
         if (!running) return false
+        cancelAutomaticReconnect()
+        reconnectAttempts = 0
         lastConnectedAddress = address
         pendingReconnectAddress = null
         hci.rawTraceEnabled = true
         return nativeConnect(address) != 0
     }
     fun disconnect() {
+        cancelAutomaticReconnect()
+        reconnectAttempts = 0
+        hasConnectedBefore = false
         pendingReconnectAddress = null
         lastConnectedAddress = null
         streamReady = false
