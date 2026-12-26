@@ -397,6 +397,12 @@ class PlayerActivity : AppCompatActivity() {
                     pausedPositionMs = 0L
                     currentFolder = ""
                     restorePlaybackSession(found)
+                    val preferredFolder = prefs.getString("lastLibraryFolder", "") ?: ""
+                    if (currentFolder.isBlank() && preferredFolder.isNotBlank() &&
+                        found.any { it.folderPath == preferredFolder ||
+                            it.folderPath.startsWith("$preferredFolder/") }) {
+                        currentFolder = preferredFolder
+                    }
                 }
                 ui.value = ui.value.copy(scanning = false,
                     scanMessage = if (found == null) "Scan failed — check folder access"
