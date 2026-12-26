@@ -96,32 +96,6 @@ class PlayerActivity : AppCompatActivity() {
         }
 
     private val statusListener: (String) -> Unit = { runOnUiThread { refreshUi() } }
-    private val remoteCommand: (Int, Boolean) -> Unit = { operation, pressed ->
-        if (pressed) runOnUiThread {
-            // Buds4 Pro touch gestures arrive through AVRCP as standard remote
-            // operations. Log the press edge only; release events are ignored.
-            val action = when (operation) {
-                0x41 -> "volume up"
-                0x42 -> "volume down"
-                0x44 -> "play"
-                0x45 -> "stop"
-                0x46 -> "pause"
-                0x4B -> "next track"
-                0x4C -> "previous track"
-                else -> "unknown 0x${operation.toString(16)}"
-            }
-            app.logBus.log("Earbud AVRCP command: $action")
-            when (operation) {
-                0x41 -> setVolume(volumePercent + 5)
-                0x42 -> setVolume(volumePercent - 5)
-                0x44 -> if (!player.isPlaying) togglePlayback()
-                0x45, 0x46 -> if (player.isPlaying) togglePlayback()
-                0x4B -> nextTrack()
-                0x4C -> previousTrack()
-            }
-        }
-    }
-
     private val mediaReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.getStringExtra(PlaybackService.EXTRA_COMMAND)) {
@@ -250,7 +224,6 @@ class PlayerActivity : AppCompatActivity() {
         }
 
         player.onFinished = finishedListener
-        app.btstack.onRemoteCommand = remoteCommand
         app.maybeAutoConnect()
 
         prefs.getString("libFolder", null)?.let {
@@ -283,7 +256,6 @@ class PlayerActivity : AppCompatActivity() {
         persistPlaybackSession()
         handler.removeCallbacks(progressTask)
         try { unregisterReceiver(mediaReceiver) } catch (_: Exception) {}
-        if (app.btstack.onRemoteCommand === remoteCommand) app.btstack.onRemoteCommand = null
         if (player.onFinished === finishedListener) player.onFinished = null
         activeDecoderErrorListener?.let { if (player.onError === it) player.onError = null }
         super.onDestroy()
