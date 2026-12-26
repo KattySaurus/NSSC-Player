@@ -186,6 +186,7 @@ class SscApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        AppAppearance.apply(this)
         instance = this
 
         // Crash capture: any uncaught exception (UI or background thread) is
