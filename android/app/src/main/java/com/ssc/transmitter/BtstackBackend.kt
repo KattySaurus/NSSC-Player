@@ -169,7 +169,9 @@ class BtstackBackend(private val context: Context, private val hci: UsbHciManage
         if (state.contains("disconnected", ignoreCase = true) ||
             state.contains("Bluetooth connection failed", ignoreCase = true) ||
             state.contains("A2DP signalling released", ignoreCase = true)) {
-            if (hasConnectedBefore && lastConnectedAddress != null) {
+            // Codec-mode changes deliberately disconnect and reconnect through
+            // pendingReconnectAddress; do not race that path with idle recovery.
+            if (hasConnectedBefore && lastConnectedAddress != null && pendingReconnectAddress == null) {
                 scheduleAutomaticReconnect(state)
             }
         }
