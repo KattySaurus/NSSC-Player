@@ -278,7 +278,7 @@ private fun NowPlayingScreen(
                     modifier = Modifier.fillMaxSize())
             } else {
                 Box(contentAlignment = Alignment.Center) {
-                    Icon(Icons.Rounded.Album, null, tint = Color(0xFF59616E),
+                    Icon(Icons.Rounded.Album, null, tint = NsscMuted,
                         modifier = Modifier.size(112.dp))
                 }
             }
@@ -358,7 +358,7 @@ private fun NowPlayingScreen(
                 onClick = onPlayPause,
                 modifier = Modifier.size(64.dp),
                 colors = IconButtonDefaults.filledIconButtonColors(
-                    containerColor = NsscAccent, contentColor = Color(0xFF17200D)
+                    containerColor = NsscAccent, contentColor = MaterialTheme.colorScheme.onPrimary
                 )
             ) {
                 Icon(if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
@@ -514,7 +514,7 @@ private fun LibraryScreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Button(onClick = onShuffleAll, modifier = Modifier.weight(1f),
                     colors = ButtonDefaults.buttonColors(containerColor = NsscAccent,
-                        contentColor = Color(0xFF17200D)),
+                        contentColor = MaterialTheme.colorScheme.onPrimary),
                     shape = RoundedCornerShape(14.dp)) {
                     Icon(Icons.Rounded.Shuffle, null)
                     Spacer(Modifier.width(7.dp))
@@ -625,7 +625,7 @@ private fun FolderRow(folder: FolderEntry, cover: android.graphics.Bitmap?,
 @Composable
 private fun TrackRow(track: Track, isCurrent: Boolean, onClick: () -> Unit, onQueue: () -> Unit) {
     var menuExpanded by remember { mutableStateOf(false) }
-    Surface(color = if (isCurrent) Color(0xFF26321E) else NsscSurface,
+    Surface(color = if (isCurrent) MaterialTheme.colorScheme.primaryContainer else NsscSurface,
         shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)) {
         Row(Modifier.padding(11.dp), verticalAlignment = Alignment.CenterVertically) {
             Surface(color = NsscSurfaceHigh, shape = RoundedCornerShape(10.dp),
