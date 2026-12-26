@@ -123,6 +123,21 @@ class PlaybackService : Service() {
     private var trackUri: String? = null
     private var metadataGeneration = 0
     private val timerHandler = Handler(Looper.getMainLooper())
+    // MediaSession consumers (lock screen, Bluetooth system UI and AVRCP
+    // controllers) need a moving playback position, not the position captured
+    // only when a track starts or pauses.
+    private val positionUpdateTask = object : Runnable {
+        override fun run() {
+            if (playing && ::session.isInitialized) {
+                val activePlayer = (application as SscApp).player
+                if (activePlayer.isPlaying) {
+                    positionMs = activePlayer.positionMs
+                    updateSessionPlaybackState()
+                }
+            }
+            timerHandler.postDelayed(this, 1_000L)
+        }
+    }
     private val sleepTimerTask = Runnable {
         (application as SscApp).logBus.log("Sleep timer expired; pausing playback")
         dispatchCommand("sleepTimer")
@@ -193,6 +208,7 @@ class PlaybackService : Service() {
         })
         session.setPlaybackToRemote(volumeProvider!!)
         session.isActive = true
+        timerHandler.postDelayed(positionUpdateTask, 1_000L)
 
         val power = getSystemService(PowerManager::class.java)
         wakeLock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,
@@ -284,16 +300,19 @@ class PlaybackService : Service() {
         val uriString = trackUri ?: return
         Thread({
             var bitmap: android.graphics.Bitmap? = null
+            val retriever = MediaMetadataRetriever()
             try {
-                val retriever = MediaMetadataRetriever()
                 retriever.setDataSource(this, Uri.parse(uriString))
                 val bytes = retriever.embeddedPicture
                 if (bytes != null) {
                     val opts = BitmapFactory.Options().apply { inSampleSize = 2 }
                     bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
                 }
-                retriever.release()
-            } catch (_: Exception) {}
+            } catch (_: Exception) {
+                // Artwork is optional; the text metadata remains valid.
+            } finally {
+                try { retriever.release() } catch (_: Exception) {}
+            }
             if (bitmap != null && generation == metadataGeneration) {
                 val withArt = MediaMetadata.Builder()
                     .putString(MediaMetadata.METADATA_KEY_TITLE, title)
@@ -311,7 +330,7 @@ class PlaybackService : Service() {
         }, "nssc-media-art").start()
     }
 
-    private fun updatePlaybackState() {
+    private fun updateSessionPlaybackState() {
         val actions = PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or
             PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_SKIP_TO_NEXT or
             PlaybackState.ACTION_SKIP_TO_PREVIOUS or PlaybackState.ACTION_SEEK_TO
@@ -320,6 +339,10 @@ class PlaybackService : Service() {
             .setActions(actions)
             .setState(state, positionMs, if (playing) 1f else 0f, SystemClock.elapsedRealtime())
             .build())
+    }
+
+    private fun updatePlaybackState() {
+        updateSessionPlaybackState()
         updateNotification()
     }
 
@@ -448,6 +471,7 @@ class PlaybackService : Service() {
 
     override fun onDestroy() {
         timerHandler.removeCallbacks(sleepTimerTask)
+        timerHandler.removeCallbacks(positionUpdateTask)
         releasePlaybackWakeLock("service destroyed")
         if (::session.isInitialized) {
             session.isActive = false
