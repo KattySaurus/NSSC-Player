@@ -333,11 +333,10 @@ class SettingsActivity : AppCompatActivity() {
         }
 
         // Restore by the negotiated config byte, not a stale list index.
-        // Unknown/legacy values default to UHQ; all four supported modes remain
-        // selectable and previously saved Standard SSC modes are restored.
+        // Restore an explicit saved mode; fresh installs default to HiFi.
         val savedConfig = prefs.getInt("sscModeConfig", -1)
         val savedMode = codecModes.indexOfFirst { it.configByte == savedConfig }
-            .takeIf { it >= 0 } ?: codecModes.indexOf(A2dpSource.MODE_UHQ96)
+            .takeIf { it >= 0 } ?: codecModes.indexOf(A2dpSource.MODE_HIFI48)
         applyCodecSelection(savedMode, persist = false)
 
         // Dynamic (adaptive) bitrate toggle
