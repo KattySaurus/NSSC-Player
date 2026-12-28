@@ -199,11 +199,8 @@ class PlaybackService : Service() {
             override fun onSkipToNext() = dispatchCommand("next")
             override fun onSkipToPrevious() = dispatchCommand("previous")
             override fun onSeekTo(pos: Long) {
-                val intent = Intent(ACTION_COMMAND)
-                intent.action = ACTION_COMMAND
-                intent.putExtra(EXTRA_COMMAND, "seek")
-                intent.putExtra(EXTRA_POSITION, pos)
-                sendBroadcast(intent.setPackage(packageName))
+                (application as SscApp).mediaCommandRouter.dispatch(
+                    MediaCommandRouter.Command("seek", positionMs = pos))
             }
         })
         session.setPlaybackToRemote(volumeProvider!!)
@@ -399,8 +396,8 @@ class PlaybackService : Service() {
 
     private fun dispatchCommand(command: String) {
         if (command.isBlank()) return
-        sendBroadcast(Intent(ACTION_COMMAND).setPackage(packageName)
-            .putExtra(EXTRA_COMMAND, command))
+        (application as SscApp).mediaCommandRouter.dispatch(
+            MediaCommandRouter.Command(command))
     }
 
     private fun applySystemVolumeStep(step: Int) {
@@ -415,9 +412,8 @@ class PlaybackService : Service() {
         app.player.volumePercent = percent
         getSharedPreferences("ssc_transmitter", MODE_PRIVATE).edit()
             .putInt("volumePercent", percent).apply()
-        sendBroadcast(Intent(ACTION_COMMAND).setPackage(packageName)
-            .putExtra(EXTRA_COMMAND, "volume")
-            .putExtra(EXTRA_VOLUME, percent))
+        app.mediaCommandRouter.dispatch(
+            MediaCommandRouter.Command("volume", volumePercent = percent))
     }
 
     private fun syncVolume(percent: Int) {
