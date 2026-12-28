@@ -303,7 +303,7 @@ class PlaybackService : Service() {
             }
         }
         (application as SscApp).logBus.log(
-            "AVRCP operation 0x${operation.toString(16)} forwarded to Android MediaSession")
+            "AVRCP operation 0x${operation.toString(16)} executed by PlaybackService")
     }
 
     private fun updateMetadata() {
@@ -477,7 +477,7 @@ class PlaybackService : Service() {
                     }
                 }
                 player.onFinished = {
-                    timerHandler.post { nextTrack() }
+                    timerHandler.post { nextTrack(forcePlay = true) }
                 }
                 player.replayGainDb = if (app.replayGainEnabled) track.replayGainDb ?: 0f else 0f
                 player.open(track.uri, mode.sampleRate, app.pausedPositionMs, format)
@@ -544,9 +544,9 @@ class PlaybackService : Service() {
         app.logBus.status("Playback paused: $reason")
     }
 
-    private fun nextTrack() {
+    private fun nextTrack(forcePlay: Boolean? = null) {
         val app = application as SscApp
-        val wasPlaying = app.player.isPlaying
+        val wasPlaying = forcePlay ?: app.player.isPlaying
         val next = app.playbackQueue.next()
         if (next != null) playTrack(next, 0L, wasPlaying)
         else if (app.currentTrack != null) pausePlayback("queue ended",
