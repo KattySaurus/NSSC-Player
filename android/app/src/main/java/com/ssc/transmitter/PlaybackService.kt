@@ -289,21 +289,26 @@ class PlaybackService : Service() {
     }
 
     private fun forwardAvrcpOperation(operation: Int) {
-        when (operation) {
-            0x41 -> applySystemVolumeStep(systemVolumeStep + 1)
-            0x42 -> applySystemVolumeStep(systemVolumeStep - 1)
-            0x44 -> executeCommand("play")
-            0x45, 0x46 -> executeCommand("pause")
-            0x4B -> executeCommand("next")
-            0x4C -> executeCommand("previous")
-            else -> {
-                (application as SscApp).logBus.log(
-                    "AVRCP operation not handled by PlaybackService: 0x${operation.toString(16)}")
-                return
+        // BTstack invokes the JNI callback from its native run-loop thread.
+        // Marshal every operation onto the service main thread before touching
+        // FilePlayer, PlaybackQueue, VolumeProvider, or MediaSession state.
+        timerHandler.post {
+            when (operation) {
+                0x41 -> applySystemVolumeStep(systemVolumeStep + 1)
+                0x42 -> applySystemVolumeStep(systemVolumeStep - 1)
+                0x44 -> executeCommand("play")
+                0x45, 0x46 -> executeCommand("pause")
+                0x4B -> executeCommand("next")
+                0x4C -> executeCommand("previous")
+                else -> {
+                    (application as SscApp).logBus.log(
+                        "AVRCP operation not handled by PlaybackService: 0x${operation.toString(16)}")
+                    return@post
+                }
             }
+            (application as SscApp).logBus.log(
+                "AVRCP operation 0x${operation.toString(16)} executed by PlaybackService on main thread")
         }
-        (application as SscApp).logBus.log(
-            "AVRCP operation 0x${operation.toString(16)} executed by PlaybackService")
     }
 
     private fun updateMetadata() {
