@@ -191,7 +191,7 @@ private fun TopBar(onEqualizer: () -> Unit, onSettings: () -> Unit,
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
             Text("NSSC", fontSize = 21.sp, fontWeight = FontWeight.Black,
                 letterSpacing = 1.15.sp, maxLines = 1, softWrap = false)
-            Text("SSC but without the Samsung", fontSize = 10.sp,
+            Text("SSC. No Samsung needed.", fontSize = 10.sp,
                 color = NsscMuted, maxLines = 1, softWrap = false)
         }
         Surface(color = NsscSurface, shape = RoundedCornerShape(13.dp)) {
