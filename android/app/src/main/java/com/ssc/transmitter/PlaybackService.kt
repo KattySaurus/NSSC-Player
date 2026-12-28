@@ -298,7 +298,7 @@ class PlaybackService : Service() {
             0x4C -> executeCommand("previous")
             else -> {
                 (application as SscApp).logBus.log(
-                    "AVRCP operation not mapped to MediaSession: 0x${operation.toString(16)}")
+                    "AVRCP operation not handled by PlaybackService: 0x${operation.toString(16)}")
                 return
             }
         }
@@ -523,9 +523,11 @@ class PlaybackService : Service() {
         } catch (t: Throwable) {
             player.close()
             app.logBus.log("PlaybackService failed to open ${track.name}: ${t.javaClass.simpleName}: ${t.message}")
-            val next = app.playbackQueue.next()
-            if (next != null) playTrack(next)
-            else pausePlayback("track start failed", 0L)
+            timerHandler.post {
+                val next = app.playbackQueue.next()
+                if (next != null) playTrack(next)
+                else pausePlayback("track start failed", 0L)
+            }
         }
     }
 
