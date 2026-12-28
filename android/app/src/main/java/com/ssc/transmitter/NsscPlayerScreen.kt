@@ -21,6 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.LaunchedEffect
@@ -42,6 +43,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -278,12 +280,24 @@ private fun NowPlayingScreen(
     val track = state.currentTrack
     val artworkSwipe = remember { Animatable(0f) }
     val swipeScope = rememberCoroutineScope()
+    val currentTrackUri by rememberUpdatedState(track?.uri)
     val swipeThresholdPx = with(LocalDensity.current) { 72.dp.toPx() }
+    var pendingSwipeDirection by remember { mutableIntStateOf(0) }
+    var displayedArtwork by remember { mutableStateOf(track?.largeArt) }
     var draggedQueueIndex by remember { mutableIntStateOf(-1) }
     var queueDragDistance by remember { mutableFloatStateOf(0f) }
     val queueRowHeightPx = with(LocalDensity.current) { 72.dp.toPx() }
-    LaunchedEffect(track?.uri) {
-        if (artworkSwipe.value != 0f) artworkSwipe.snapTo(0f)
+    LaunchedEffect(track?.uri, track?.largeArtLoaded, track?.largeArt) {
+        if (track?.largeArtLoaded == true) {
+            displayedArtwork = track.largeArt
+            if (pendingSwipeDirection != 0) {
+                artworkSwipe.snapTo(if (pendingSwipeDirection < 0) 280f else -280f)
+                artworkSwipe.animateTo(0f, animationSpec = tween(180))
+                pendingSwipeDirection = 0
+            } else {
+                artworkSwipe.snapTo(0f)
+            }
+        }
     }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState())
@@ -310,8 +324,17 @@ private fun NowPlayingScreen(
                                         if (distance < 0f) -320f else 320f,
                                         animationSpec = tween(130)
                                     )
-                                    if (distance < 0f) onNext() else onPrevious()
-                                    artworkSwipe.snapTo(0f)
+                                    val direction = if (distance < 0f) -1 else 1
+                                    pendingSwipeDirection = direction
+                                    val previousUri = track?.uri
+                                    if (direction < 0) onNext() else onPrevious()
+                                    swipeScope.launch {
+                                        delay(350)
+                                        if (currentTrackUri == previousUri && pendingSwipeDirection != 0) {
+                                            pendingSwipeDirection = 0
+                                            artworkSwipe.animateTo(0f, animationSpec = tween(160))
+                                        }
+                                    }
                                 } else {
                                     artworkSwipe.animateTo(0f, animationSpec = tween(180))
                                 }
@@ -325,8 +348,8 @@ private fun NowPlayingScreen(
             shape = RoundedCornerShape(24.dp),
             color = NsscSurfaceHigh
         ) {
-            if (track?.largeArt != null) {
-                Image(track.largeArt!!.asImageBitmap(), contentDescription = "Album artwork",
+            if (displayedArtwork != null) {
+                Image(displayedArtwork!!.asImageBitmap(), contentDescription = "Album artwork",
                     modifier = Modifier.fillMaxSize())
             } else {
                 Box(contentAlignment = Alignment.Center) {
