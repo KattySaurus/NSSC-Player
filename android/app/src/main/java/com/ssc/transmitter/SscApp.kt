@@ -81,7 +81,6 @@ class SscApp : Application() {
     }
 
     val logBus = LogBus()
-    val mediaCommandRouter = MediaCommandRouter { logBus.log(it) }
     // Playback state is application-scoped so the foreground service and UI
     // operate on the same queue and current track across Activity recreation.
     val playbackQueue = PlaybackQueue<Track>({ it.uri.toString() }, { it.folderPath })
