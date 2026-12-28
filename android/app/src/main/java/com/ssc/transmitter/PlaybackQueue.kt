@@ -46,9 +46,9 @@ class PlaybackQueue<T>(
             return null
         }
 
-        val queued = if (scope == ShuffleScope.LIBRARY || scope == ShuffleScope.FOLDER) {
-            pendingManualItems()
-        } else emptyList()
+        // Preserve explicit queue entries when starting another track or playlist,
+        // regardless of whether shuffle is enabled.
+        val queued = pendingManualItems()
         items.clear()
         manualQueue.clear()
         when (scope) {
