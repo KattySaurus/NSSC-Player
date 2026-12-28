@@ -1,6 +1,8 @@
 package com.ssc.transmitter
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
@@ -17,6 +19,8 @@ import androidx.compose.material3.*
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.LaunchedEffect
@@ -26,11 +30,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.consume
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import kotlinx.coroutines.launch
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private val NsscBackground: Color @Composable get() = MaterialTheme.colorScheme.background
@@ -264,6 +276,15 @@ private fun NowPlayingScreen(
 ) {
     var queueDialogOpen by remember { mutableStateOf(false) }
     val track = state.currentTrack
+    val artworkSwipe = remember { Animatable(0f) }
+    val swipeScope = rememberCoroutineScope()
+    val swipeThresholdPx = with(LocalDensity.current) { 72.dp.toPx() }
+    var draggedQueueIndex by remember { mutableIntStateOf(-1) }
+    var queueDragDistance by remember { mutableFloatStateOf(0f) }
+    val queueRowHeightPx = with(LocalDensity.current) { 72.dp.toPx() }
+    LaunchedEffect(track?.uri) {
+        if (artworkSwipe.value != 0f) artworkSwipe.snapTo(0f)
+    }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp),
@@ -271,7 +292,36 @@ private fun NowPlayingScreen(
     ) {
         Spacer(Modifier.height(0.dp))
         Surface(
-            modifier = Modifier.fillMaxWidth(0.68f).aspectRatio(1f).heightIn(max = 210.dp),
+            modifier = Modifier.fillMaxWidth(0.68f).aspectRatio(1f).heightIn(max = 210.dp)
+                .graphicsLayer { translationX = artworkSwipe.value }
+                .pointerInput(track?.uri) {
+                    detectHorizontalDragGestures(
+                        onHorizontalDrag = { change, dragAmount ->
+                            change.consume()
+                            swipeScope.launch {
+                                artworkSwipe.snapTo((artworkSwipe.value + dragAmount).coerceIn(-360f, 360f))
+                            }
+                        },
+                        onDragEnd = {
+                            swipeScope.launch {
+                                val distance = artworkSwipe.value
+                                if (abs(distance) >= swipeThresholdPx) {
+                                    artworkSwipe.animateTo(
+                                        if (distance < 0f) -320f else 320f,
+                                        animationSpec = tween(130)
+                                    )
+                                    if (distance < 0f) onNext() else onPrevious()
+                                    artworkSwipe.snapTo(0f)
+                                } else {
+                                    artworkSwipe.animateTo(0f, animationSpec = tween(180))
+                                }
+                            }
+                        },
+                        onDragCancel = {
+                            swipeScope.launch { artworkSwipe.animateTo(0f, animationSpec = tween(180)) }
+                        }
+                    )
+                },
             shape = RoundedCornerShape(24.dp),
             color = NsscSurfaceHigh
         ) {
@@ -414,8 +464,41 @@ private fun NowPlayingScreen(
                             items(state.queuedTracks.size) { index ->
                                 val queued = state.queuedTracks[index]
                                 Surface(color = NsscSurface, shape = RoundedCornerShape(12.dp)) {
-                                    Row(Modifier.fillMaxWidth().padding(8.dp),
-                                        verticalAlignment = Alignment.CenterVertically) {
+                                    Row(
+                                        Modifier.fillMaxWidth().padding(8.dp)
+                                            .graphicsLayer {
+                                                translationY = if (draggedQueueIndex == index) queueDragDistance else 0f
+                                                alpha = if (draggedQueueIndex == index) 0.82f else 1f
+                                            }
+                                            .pointerInput(index, state.queuedTracks.size) {
+                                                detectDragGesturesAfterLongPress(
+                                                    onDragStart = {
+                                                        draggedQueueIndex = index
+                                                        queueDragDistance = 0f
+                                                    },
+                                                    onDrag = { change, amount ->
+                                                        change.consume()
+                                                        if (draggedQueueIndex == index) queueDragDistance += amount.y
+                                                    },
+                                                    onDragEnd = {
+                                                        if (draggedQueueIndex == index) {
+                                                            val target = (index + (queueDragDistance / queueRowHeightPx).roundToInt())
+                                                                .coerceIn(0, state.queuedTracks.lastIndex)
+                                                            if (target != index) onMoveQueuedTrack(index, target)
+                                                        }
+                                                        draggedQueueIndex = -1
+                                                        queueDragDistance = 0f
+                                                    },
+                                                    onDragCancel = {
+                                                        draggedQueueIndex = -1
+                                                        queueDragDistance = 0f
+                                                    }
+                                                )
+                                            },
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(Icons.Rounded.DragHandle, "Hold and drag to reorder",
+                                            tint = NsscMuted, modifier = Modifier.padding(end = 6.dp))
                                         Column(Modifier.weight(1f)) {
                                             Text(queued.title, maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
