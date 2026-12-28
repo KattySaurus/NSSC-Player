@@ -31,12 +31,18 @@ class PlayerActivity : AppCompatActivity() {
     private val prefs by lazy { getSharedPreferences("ssc_transmitter", MODE_PRIVATE) }
 
     private val ui = androidx.compose.runtime.mutableStateOf(PlayerUiState())
-    private val libraryTracks = mutableListOf<Track>()
-    private val playbackQueue = PlaybackQueue<Track>({ it.uri.toString() }, { it.folderPath })
+    private val libraryTracks get() = app.libraryTracks
+    private val playbackQueue get() = app.playbackQueue
     private var libraryUri: Uri? = null
-    private var currentTrack: Track? = null
-    private var paused = false
-    private var pausedPositionMs = 0L
+    private var currentTrack: Track?
+        get() = app.currentTrack
+        set(value) { app.currentTrack = value }
+    private var paused: Boolean
+        get() = app.playbackPaused
+        set(value) { app.playbackPaused = value }
+    private var pausedPositionMs: Long
+        get() = app.pausedPositionMs
+        set(value) { app.pausedPositionMs = value }
     private var absoluteVolumeActive = false
     private var currentFolder = ""
     private val savedTab: PlayerTab
@@ -45,7 +51,9 @@ class PlayerActivity : AppCompatActivity() {
             PlayerTab.BLUETOOTH.name -> PlayerTab.BLUETOOTH
             else -> PlayerTab.NOW_PLAYING
         }
-    private var sourceSpecs = ""
+    private var sourceSpecs: String
+        get() = app.sourceSpecs
+        set(value) { app.sourceSpecs = value }
     private var volumePercent = 100
     private var replayGainEnabled = true
     private var scanGeneration = 0
@@ -103,41 +111,6 @@ class PlayerActivity : AppCompatActivity() {
 
     private val statusListener: (String) -> Unit = { runOnUiThread { refreshUi() } }
 
-    private var activeDecoderErrorListener: ((String) -> Unit)? = null
-
-    private fun decoderErrorListenerFor(track: Track): (String) -> Unit = { message ->
-        runOnUiThread {
-            // A slow decoder thread from the previous track must never skip the
-            // new track after a rapid user-initiated track change.
-            if (currentTrack?.uri != track.uri) return@runOnUiThread
-            app.logBus.log("Playback decoder error for " + track.name + ": " + message)
-            player.close()
-            paused = false
-            Toast.makeText(this, "Skipping unreadable track: " + track.title,
-                Toast.LENGTH_LONG).show()
-            val next = playbackQueue.next()
-            if (next != null) handler.post { playTrack(next) }
-            else {
-                PlaybackService.publishState(this, false, 0L, releaseWakeLock = true, reason = "decoder failure")
-                refreshUi()
-            }
-        }
-    }
-
-    private val finishedListener: () -> Unit = {
-        runOnUiThread {
-            val next = playbackQueue.next()
-            if (next != null) playTrack(next)
-            else {
-                paused = false
-                ui.value = ui.value.copy(isPlaying = false,
-                    positionMs = currentTrack?.durationMs ?: 0L)
-                persistPlaybackSession(currentTrack?.durationMs ?: 0L)
-                PlaybackService.publishState(this, false, currentTrack?.durationMs ?: 0L, releaseWakeLock = true, reason = "track finished")
-            }
-        }
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         currentFolder = prefs.getString("lastLibraryFolder", "") ?: ""
@@ -150,28 +123,6 @@ class PlayerActivity : AppCompatActivity() {
             PackageManager.PERMISSION_GRANTED) {
             notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
-        app.mediaCommandRouter.attach(this) { command ->
-            when (command.name) {
-                "play" -> if (!player.isPlaying) togglePlayback()
-                "pause" -> if (player.isPlaying) togglePlayback()
-                "sleepTimer" -> if (player.isPlaying) {
-                    pausedPositionMs = player.positionMs
-                    player.close()
-                    paused = true
-                    persistPlaybackSession(pausedPositionMs)
-                    PlaybackService.publishState(this, false, pausedPositionMs,
-                        releaseWakeLock = true, reason = "sleep timer")
-                    Toast.makeText(this, "Sleep timer paused playback", Toast.LENGTH_SHORT).show()
-                    refreshUi()
-                }
-                "next" -> nextTrack()
-                "previous" -> previousTrack()
-                "seek" -> seekTo(command.positionMs)
-                "volume" -> applySystemVolume(command.volumePercent)
-                else -> app.logBus.log("Unknown routed media command: ${command.name}")
-            }
-        }
-
         setContent {
             NsscPlayerTheme {
                 NsscPlayerScreen(
@@ -233,7 +184,6 @@ class PlayerActivity : AppCompatActivity() {
             }
         }
 
-        player.onFinished = finishedListener
         app.maybeAutoConnect()
 
         prefs.getString("libFolder", null)?.let {
@@ -265,9 +215,6 @@ class PlayerActivity : AppCompatActivity() {
     override fun onDestroy() {
         persistPlaybackSession()
         handler.removeCallbacks(progressTask)
-        app.mediaCommandRouter.detach(this)
-        if (player.onFinished === finishedListener) player.onFinished = null
-        activeDecoderErrorListener?.let { if (player.onError === it) player.onError = null }
         super.onDestroy()
     }
 
@@ -523,57 +470,8 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun playTrack(track: Track, positionMs: Long = 0L, startPlayback: Boolean = true) {
-        try {
-            val format = player.inspect(track.uri)
-            val mode = a2dp.mode
-            player.close()
-            currentTrack = track
-            paused = !startPlayback
-            pausedPositionMs = positionMs
-            if (startPlayback) {
-                val errorListener = decoderErrorListenerFor(track)
-                activeDecoderErrorListener = errorListener
-                player.onError = errorListener
-                player.replayGainDb = if (replayGainEnabled) track.replayGainDb ?: 0f else 0f
-                player.open(track.uri, mode.sampleRate, positionMs, format)
-                player.looping = false
-                a2dp.pcmSource = player
-                if (app.btstackActive) app.btstack.configureAudio(mode, a2dp.bitrate) { a2dp.pcmSource }
-            }
-            persistPlaybackSession(positionMs)
-            val size = try {
-                contentResolver.query(track.uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use {
-                    if (it.moveToFirst()) it.getLong(it.getColumnIndexOrThrow(OpenableColumns.SIZE)) else -1L
-                } ?: -1L
-            } catch (_: Exception) { -1L }
-            val averageKbps = if (size > 0 && track.durationMs > 0)
-                (size * 8L / track.durationMs).toInt() else 0
-            sourceSpecs = buildString {
-                append(track.name.substringAfterLast('.', "AUDIO").uppercase())
-                append(" · ${format.bitsPerSample}-bit · ${"%.1f".format(format.sampleRate / 1000.0)} kHz")
-                if (averageKbps > 0) append(" · $averageKbps kbps")
-                if (replayGainEnabled) track.replayGainDb?.let {
-                    append(" · ReplayGain " + "%.1f dB".format(it))
-                }
-            }
-            PlaybackService.publishTrack(this, track.title, track.artist, track.album,
-                track.durationMs, track.uri.toString(), positionMs, playing = startPlayback)
-            loadArtwork(track)
-            refreshUi()
-            app.logBus.log("Playing ${track.name}: source ${format.sampleRate}Hz/${format.bitsPerSample}-bit -> SSC ${mode.name}")
-        } catch (t: Throwable) {
-            player.close()
-            app.logBus.log("Playback failed for ${track.name}: ${t.javaClass.simpleName}: ${t.message}")
-            Toast.makeText(this, "Skipping ${track.name}: ${t.message ?: "unsupported audio"}",
-                Toast.LENGTH_LONG).show()
-            val next = playbackQueue.next()
-            if (next != null) handler.post { playTrack(next) }
-            else {
-                paused = false
-                PlaybackService.publishState(this, false, 0L, releaseWakeLock = true, reason = "track start failed")
-                refreshUi()
-            }
-        }
+        PlaybackService.requestTrack(this, track, positionMs, startPlayback)
+        loadArtwork(track)
     }
 
     private fun loadArtwork(track: Track) {
@@ -642,64 +540,12 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun togglePlayback() {
-        if (player.isPlaying) {
-            pausedPositionMs = player.positionMs
-            player.close()
-            paused = true
-            persistPlaybackSession(pausedPositionMs)
-            PlaybackService.publishState(this, false, pausedPositionMs, releaseWakeLock = true, reason = "user pause")
-            refreshUi()
-        } else {
-            val track = currentTrack
-            if (track != null && paused) {
-                playTrack(track, pausedPositionMs)
-            } else if (track != null) {
-                playTrack(track)
-            } else if (playbackQueue.startQueuedIfIdle() != null) {
-                playbackQueue.current()?.let(::playTrack)
-            } else if (libraryTracks.isNotEmpty()) {
-                playSelectedTrack(libraryTracks.first())
-            } else {
-                Toast.makeText(this, "Choose a music folder first", Toast.LENGTH_SHORT).show()
-            }
-        }
+        PlaybackService.sendCommand(this, if (player.isPlaying) "pause" else "play")
     }
 
-    private fun nextTrack() {
-        val wasPlaying = player.isPlaying
-        val next = playbackQueue.next()
-        if (next != null) playTrack(next, startPlayback = wasPlaying)
-        else if (wasPlaying && currentTrack != null) {
-            player.close()
-            paused = false
-            persistPlaybackSession(currentTrack?.durationMs ?: 0L)
-            PlaybackService.publishState(this, false, currentTrack?.durationMs ?: 0L, releaseWakeLock = true, reason = "queue ended")
-            refreshUi()
-        }
-    }
-
-    private fun previousTrack() {
-        val wasPlaying = player.isPlaying
-        if (wasPlaying && player.positionMs > 3_000L) {
-            seekTo(0L)
-            return
-        }
-        val previous = playbackQueue.previous()
-        if (previous != null) playTrack(previous, startPlayback = wasPlaying)
-        else currentTrack?.let { playTrack(it, 0L, startPlayback = wasPlaying) }
-    }
-
-    private fun seekTo(position: Long) {
-        val track = currentTrack ?: return
-        val target = position.coerceIn(0L, track.durationMs.coerceAtLeast(0L))
-        if (player.isPlaying) playTrack(track, target)
-        else {
-            pausedPositionMs = target
-            persistPlaybackSession(target)
-            PlaybackService.publishState(this, false, target)
-            refreshUi()
-        }
-    }
+    private fun nextTrack() = PlaybackService.sendCommand(this, "next")
+    private fun previousTrack() = PlaybackService.sendCommand(this, "previous")
+    private fun seekTo(position: Long) = PlaybackService.sendSeek(this, position)
 
     private fun restorePlaybackSession(scannedTracks: List<Track>) {
         val serialized = prefs.getString("playbackQueueUris", null) ?: return
@@ -769,6 +615,7 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun setReplayGainEnabled(enabled: Boolean) {
         replayGainEnabled = enabled
+        app.replayGainEnabled = enabled
         prefs.edit().putBoolean("replayGainEnabled", enabled).apply()
         player.replayGainDb = if (enabled) currentTrack?.replayGainDb ?: 0f else 0f
         sourceSpecs = sourceSpecs.substringBefore(" · ReplayGain")
