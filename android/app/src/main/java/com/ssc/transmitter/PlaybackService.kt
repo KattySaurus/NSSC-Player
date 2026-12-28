@@ -35,6 +35,8 @@ class PlaybackService : Service() {
         const val ACTION_VOLUME_SYNC = "com.ssc.transmitter.VOLUME_SYNC"
         const val ACTION_SET_SLEEP_TIMER = "com.ssc.transmitter.SET_SLEEP_TIMER"
         const val ACTION_COMMAND = "com.ssc.transmitter.MEDIA_COMMAND"
+        const val ACTION_PLAY_TRACK = "com.ssc.transmitter.PLAY_TRACK"
+        const val EXTRA_START_PLAYBACK = "start_playback"
         const val EXTRA_TITLE = "title"
         const val EXTRA_ARTIST = "artist"
         const val EXTRA_ALBUM = "album"
@@ -81,6 +83,31 @@ class PlaybackService : Service() {
 
         fun updateVolumeFromUi(percent: Int) {
             runningService?.syncVolume(percent)
+        }
+
+        fun sendCommand(context: Context, command: String) {
+            context.startService(Intent(context, PlaybackService::class.java).apply {
+                action = ACTION_COMMAND
+                putExtra(EXTRA_COMMAND, command)
+            })
+        }
+
+        fun sendSeek(context: Context, positionMs: Long) {
+            context.startService(Intent(context, PlaybackService::class.java).apply {
+                action = ACTION_COMMAND
+                putExtra(EXTRA_COMMAND, "seek")
+                putExtra(EXTRA_POSITION, positionMs)
+            })
+        }
+
+        fun requestTrack(context: Context, track: Track, positionMs: Long, startPlayback: Boolean) {
+            androidx.core.content.ContextCompat.startForegroundService(
+                context, Intent(context, PlaybackService::class.java).apply {
+                    action = ACTION_PLAY_TRACK
+                    putExtra(EXTRA_URI, track.uri.toString())
+                    putExtra(EXTRA_POSITION, positionMs)
+                    putExtra(EXTRA_START_PLAYBACK, startPlayback)
+                })
         }
 
         /**
@@ -132,6 +159,7 @@ class PlaybackService : Service() {
                 val activePlayer = (application as SscApp).player
                 if (activePlayer.isPlaying) {
                     positionMs = activePlayer.positionMs
+                    (application as SscApp).pausedPositionMs = positionMs
                     updateSessionPlaybackState()
                 }
             }
@@ -140,22 +168,9 @@ class PlaybackService : Service() {
     }
     private val sleepTimerTask = Runnable {
         (application as SscApp).logBus.log("Sleep timer expired; pausing playback")
-        dispatchCommand("sleepTimer")
-        // If the UI task is absent, stop the app-scoped decoder here as a
-        // fallback and persist its exact position for the next launch.
-        timerHandler.postDelayed({
-            val app = application as SscApp
-            if (app.player.isPlaying) {
-                val savedPosition = app.player.positionMs
-                app.player.close()
-                getSharedPreferences("ssc_transmitter", MODE_PRIVATE).edit()
-                    .putLong("playbackPositionMs", savedPosition).apply()
-                positionMs = savedPosition
-            }
-            playing = false
-            releasePlaybackWakeLock()
-            updatePlaybackState()
-        }, 500L)
+        executeCommand("sleepTimer")
+        // The service owns the sleep-timer pause; no Activity callback is needed.
+
     }
 
     override fun onCreate() {
@@ -193,15 +208,12 @@ class PlaybackService : Service() {
         session.setFlags(MediaSession.FLAG_HANDLES_MEDIA_BUTTONS or
             MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS)
         session.setCallback(object : MediaSession.Callback() {
-            override fun onPlay() = dispatchCommand("play")
-            override fun onPause() = dispatchCommand("pause")
-            override fun onStop() = dispatchCommand("pause")
-            override fun onSkipToNext() = dispatchCommand("next")
-            override fun onSkipToPrevious() = dispatchCommand("previous")
-            override fun onSeekTo(pos: Long) {
-                (application as SscApp).mediaCommandRouter.dispatch(
-                    MediaCommandRouter.Command("seek", positionMs = pos))
-            }
+            override fun onPlay() = executeCommand("play")
+            override fun onPause() = executeCommand("pause")
+            override fun onStop() = executeCommand("pause")
+            override fun onSkipToNext() = executeCommand("next")
+            override fun onSkipToPrevious() = executeCommand("previous")
+            override fun onSeekTo(pos: Long) = seekTo(pos)
         })
         session.setPlaybackToRemote(volumeProvider!!)
         session.isActive = true
@@ -215,6 +227,19 @@ class PlaybackService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
+            ACTION_PLAY_TRACK -> {
+                ensureForeground()
+                val uri = intent.getStringExtra(EXTRA_URI)
+                val track = (application as SscApp).libraryTracks.firstOrNull {
+                    it.uri.toString() == uri
+                }
+                if (track == null) {
+                    (application as SscApp).logBus.log("Service could not resolve requested track URI")
+                } else {
+                    playTrack(track, intent.getLongExtra(EXTRA_POSITION, 0L),
+                        intent.getBooleanExtra(EXTRA_START_PLAYBACK, true))
+                }
+            }
             ACTION_UPDATE_TRACK -> {
                 title = intent.getStringExtra(EXTRA_TITLE) ?: "Unknown track"
                 artist = intent.getStringExtra(EXTRA_ARTIST) ?: ""
@@ -258,20 +283,19 @@ class PlaybackService : Service() {
                     (application as SscApp).logBus.log("Sleep timer cancelled")
                 }
             }
-            ACTION_COMMAND -> dispatchCommand(intent.getStringExtra(EXTRA_COMMAND) ?: "")
+            ACTION_COMMAND -> executeCommand(intent.getStringExtra(EXTRA_COMMAND) ?: "")
         }
         return START_NOT_STICKY
     }
 
     private fun forwardAvrcpOperation(operation: Int) {
-        val controller = session.controller
         when (operation) {
-            0x41 -> controller.adjustVolume(AudioManager.ADJUST_RAISE, 0)
-            0x42 -> controller.adjustVolume(AudioManager.ADJUST_LOWER, 0)
-            0x44 -> controller.transportControls.play()
-            0x45, 0x46 -> controller.transportControls.pause()
-            0x4B -> controller.transportControls.skipToNext()
-            0x4C -> controller.transportControls.skipToPrevious()
+            0x41 -> applySystemVolumeStep(systemVolumeStep + 1)
+            0x42 -> applySystemVolumeStep(systemVolumeStep - 1)
+            0x44 -> executeCommand("play")
+            0x45, 0x46 -> executeCommand("pause")
+            0x4B -> executeCommand("next")
+            0x4C -> executeCommand("previous")
             else -> {
                 (application as SscApp).logBus.log(
                     "AVRCP operation not mapped to MediaSession: 0x${operation.toString(16)}")
@@ -394,10 +418,167 @@ class PlaybackService : Service() {
         return Notification.Action.Builder(icon, label, pending).build()
     }
 
-    private fun dispatchCommand(command: String) {
+    private fun executeCommand(command: String) {
         if (command.isBlank()) return
-        (application as SscApp).mediaCommandRouter.dispatch(
-            MediaCommandRouter.Command(command))
+        val app = application as SscApp
+        app.logBus.log("PlaybackService executing media command: $command")
+        when (command) {
+            "play" -> if (!app.player.isPlaying) {
+                val track = app.currentTrack ?: app.playbackQueue.startQueuedIfIdle()
+                    ?: app.libraryTracks.firstOrNull()
+                if (track != null) {
+                    if (app.currentTrack == null) app.currentTrack = track
+                    playTrack(track, app.pausedPositionMs, true)
+                } else app.logBus.log("Play ignored: no current track or queue")
+            }
+            "pause", "sleepTimer" -> pausePlayback(command)
+            "next" -> nextTrack()
+            "previous" -> previousTrack()
+            else -> app.logBus.log("Unknown service playback command: $command")
+        }
+    }
+
+    private fun playTrack(track: Track, requestedPositionMs: Long = 0L,
+                          startPlayback: Boolean = true) {
+        val app = application as SscApp
+        val player = app.player
+        try {
+            val format = player.inspect(track.uri)
+            val mode = app.a2dp.mode
+            player.close()
+            app.currentTrack = track
+            app.playbackPaused = !startPlayback
+            app.pausedPositionMs = requestedPositionMs.coerceAtLeast(0L)
+            if (startPlayback) {
+                player.onError = { message ->
+                    timerHandler.post {
+                        if (app.currentTrack?.uri != track.uri) return@post
+                        app.logBus.log("Playback decoder error for ${track.name}: $message")
+                        player.close()
+                        val next = app.playbackQueue.next()
+                        if (next != null) playTrack(next)
+                        else pausePlayback("decoder failure", track.durationMs)
+                    }
+                }
+                player.onFinished = {
+                    timerHandler.post { nextTrack() }
+                }
+                player.replayGainDb = if (app.replayGainEnabled) track.replayGainDb ?: 0f else 0f
+                player.open(track.uri, mode.sampleRate, app.pausedPositionMs, format)
+                player.looping = false
+                app.a2dp.pcmSource = player
+                if (app.btstackActive) app.btstack.configureAudio(mode, app.a2dp.bitrate) {
+                    app.a2dp.pcmSource
+                }
+            } else {
+                player.onError = null
+                player.onFinished = null
+            }
+            persistPlaybackSession(app.pausedPositionMs)
+            val size = try {
+                contentResolver.query(track.uri, arrayOf(android.provider.OpenableColumns.SIZE),
+                    null, null, null)?.use {
+                    if (it.moveToFirst()) it.getLong(it.getColumnIndexOrThrow(
+                        android.provider.OpenableColumns.SIZE)) else -1L
+                } ?: -1L
+            } catch (_: Exception) { -1L }
+            val averageKbps = if (size > 0 && track.durationMs > 0)
+                (size * 8L / track.durationMs).toInt() else 0
+            app.sourceSpecs = buildString {
+                append(track.name.substringAfterLast('.', "AUDIO").uppercase())
+                append(" · ${format.bitsPerSample}-bit · ${"%.1f".format(format.sampleRate / 1000.0)} kHz")
+                if (averageKbps > 0) append(" · $averageKbps kbps")
+                if (app.replayGainEnabled) track.replayGainDb?.let {
+                    append(" · ReplayGain " + "%.1f dB".format(it))
+                }
+            }
+            title = track.title
+            artist = track.artist
+            album = track.album
+            durationMs = track.durationMs
+            trackUri = track.uri.toString()
+            positionMs = app.pausedPositionMs
+            playing = startPlayback
+            updateMetadata()
+            updatePlaybackState()
+            if (startPlayback) acquirePlaybackWakeLock() else releasePlaybackWakeLock("track selected paused")
+            app.logBus.status("Playback track changed: ${track.title}")
+            app.logBus.log("PlaybackService opened ${track.name}: source ${format.sampleRate}Hz/${format.bitsPerSample}-bit -> SSC ${mode.name}")
+        } catch (t: Throwable) {
+            player.close()
+            app.logBus.log("PlaybackService failed to open ${track.name}: ${t.javaClass.simpleName}: ${t.message}")
+            val next = app.playbackQueue.next()
+            if (next != null) playTrack(next)
+            else pausePlayback("track start failed", 0L)
+        }
+    }
+
+    private fun pausePlayback(reason: String, positionOverrideMs: Long? = null) {
+        val app = application as SscApp
+        val player = app.player
+        if (player.isPlaying) app.pausedPositionMs = player.positionMs
+        else if (positionOverrideMs != null) app.pausedPositionMs = positionOverrideMs
+        player.close()
+        app.playbackPaused = true
+        persistPlaybackSession(app.pausedPositionMs)
+        playing = false
+        positionMs = app.pausedPositionMs
+        releasePlaybackWakeLock(reason)
+        updatePlaybackState()
+        app.logBus.status("Playback paused: $reason")
+    }
+
+    private fun nextTrack() {
+        val app = application as SscApp
+        val wasPlaying = app.player.isPlaying
+        val next = app.playbackQueue.next()
+        if (next != null) playTrack(next, 0L, wasPlaying)
+        else if (app.currentTrack != null) pausePlayback("queue ended",
+            app.currentTrack?.durationMs ?: 0L)
+    }
+
+    private fun previousTrack() {
+        val app = application as SscApp
+        val wasPlaying = app.player.isPlaying
+        if (wasPlaying && app.player.positionMs > 3_000L) {
+            seekTo(0L)
+            return
+        }
+        val previous = app.playbackQueue.previous()
+        if (previous != null) playTrack(previous, 0L, wasPlaying)
+        else app.currentTrack?.let { playTrack(it, 0L, wasPlaying) }
+    }
+
+    private fun seekTo(position: Long) {
+        val app = application as SscApp
+        val track = app.currentTrack ?: return
+        val target = position.coerceIn(0L, track.durationMs.coerceAtLeast(0L))
+        if (app.player.isPlaying) playTrack(track, target, true)
+        else {
+            app.pausedPositionMs = target
+            positionMs = target
+            persistPlaybackSession(target)
+            updatePlaybackState()
+            app.logBus.status("Playback position changed")
+        }
+    }
+
+    private fun persistPlaybackSession(positionOverrideMs: Long? = null) {
+        val app = application as SscApp
+        val queue = app.playbackQueue.snapshot()
+        val serialized = org.json.JSONArray()
+        queue.forEach { serialized.put(it.uri.toString()) }
+        val position = positionOverrideMs
+            ?: if (app.player.isPlaying) app.player.positionMs else app.pausedPositionMs
+        getSharedPreferences("ssc_transmitter", MODE_PRIVATE).edit()
+            .putString("playbackQueueUris", serialized.toString())
+            .putInt("playbackQueueCursor", app.playbackQueue.currentIndex())
+            .putString("playbackQueueShuffle", app.playbackQueue.shuffleScope.name)
+            .putInt("playbackQueueManualCount", app.playbackQueue.manualUpcomingCount())
+            .putInt("playbackQueueManualBoundary", app.playbackQueue.manualBoundaryIndex())
+            .putString("playbackCurrentUri", app.currentTrack?.uri?.toString())
+            .putLong("playbackPositionMs", if (app.currentTrack != null) position.coerceAtLeast(0L) else 0L)
+            .apply()
     }
 
     private fun applySystemVolumeStep(step: Int) {
@@ -412,8 +593,7 @@ class PlaybackService : Service() {
         app.player.volumePercent = percent
         getSharedPreferences("ssc_transmitter", MODE_PRIVATE).edit()
             .putInt("volumePercent", percent).apply()
-        app.mediaCommandRouter.dispatch(
-            MediaCommandRouter.Command("volume", volumePercent = percent))
+        app.player.volumePercent = percent
     }
 
     private fun syncVolume(percent: Int) {
