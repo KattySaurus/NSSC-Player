@@ -81,6 +81,7 @@ class SscApp : Application() {
     }
 
     val logBus = LogBus()
+    val mediaCommandRouter = MediaCommandRouter { logBus.log(it) }
     val hci: UsbHciManager by lazy { UsbHciManager { logBus.log(it) } }
     val a2dp: A2dpSource by lazy {
         A2dpSource(hci, this, { logBus.log(it) }, { logBus.status(it) })
