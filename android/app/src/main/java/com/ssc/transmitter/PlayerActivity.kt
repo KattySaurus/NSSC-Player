@@ -592,10 +592,13 @@ class PlayerActivity : AppCompatActivity() {
             try {
                 val art = Library.loadArtwork(applicationContext, track.uri, Library.PLAYER_ART_PX)
                 track.largeArt = art
-                track.largeArtLoaded = art != null
+                // This flag means the latest decode attempt completed, even
+                // when the file has no embedded cover. A null bitmap is retried
+                // the next time the track is selected.
+                track.largeArtLoaded = true
                 if (art == null) app.logBus.log("No embedded player artwork found for " + track.name)
             } catch (t: Exception) {
-                track.largeArtLoaded = false
+                track.largeArtLoaded = true
                 app.logBus.log("Artwork load failed for " + track.name + ": " + t.javaClass.simpleName + ": " + t.message)
             } finally {
                 pendingArtwork.remove(key)
