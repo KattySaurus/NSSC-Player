@@ -81,6 +81,16 @@ class SscApp : Application() {
     }
 
     val logBus = LogBus()
+    private val playbackStateListeners = CopyOnWriteArrayList<() -> Unit>()
+    fun addPlaybackStateListener(listener: () -> Unit) { playbackStateListeners.add(listener) }
+    fun removePlaybackStateListener(listener: () -> Unit) { playbackStateListeners.remove(listener) }
+    fun notifyPlaybackStateChanged() {
+        playbackStateListeners.forEach { listener ->
+            try { listener() } catch (t: Throwable) {
+                logBus.log("Playback UI listener failed: ${t.javaClass.simpleName}: ${t.message}")
+            }
+        }
+    }
     // Playback state is application-scoped so the foreground service and UI
     // operate on the same queue and current track across Activity recreation.
     val playbackQueue = PlaybackQueue<Track>({ it.uri.toString() }, { it.folderPath })
