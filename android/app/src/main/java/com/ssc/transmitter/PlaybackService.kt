@@ -518,8 +518,8 @@ class PlaybackService : Service() {
             updateMetadata()
             updatePlaybackState()
             if (startPlayback) acquirePlaybackWakeLock() else releasePlaybackWakeLock("track selected paused")
-            app.logBus.status("Playback track changed: ${track.title}")
             app.logBus.log("PlaybackService opened ${track.name}: source ${format.sampleRate}Hz/${format.bitsPerSample}-bit -> SSC ${mode.name}")
+            app.notifyPlaybackStateChanged()
         } catch (t: Throwable) {
             player.close()
             app.logBus.log("PlaybackService failed to open ${track.name}: ${t.javaClass.simpleName}: ${t.message}")
@@ -541,7 +541,8 @@ class PlaybackService : Service() {
         positionMs = app.pausedPositionMs
         releasePlaybackWakeLock(reason)
         updatePlaybackState()
-        app.logBus.status("Playback paused: $reason")
+        app.logBus.log("Playback paused by service: $reason")
+        app.notifyPlaybackStateChanged()
     }
 
     private fun nextTrack(forcePlay: Boolean? = null) {
@@ -575,7 +576,7 @@ class PlaybackService : Service() {
             positionMs = target
             persistPlaybackSession(target)
             updatePlaybackState()
-            app.logBus.status("Playback position changed")
+            app.notifyPlaybackStateChanged()
         }
     }
 
@@ -609,7 +610,7 @@ class PlaybackService : Service() {
         app.player.volumePercent = percent
         getSharedPreferences("ssc_transmitter", MODE_PRIVATE).edit()
             .putInt("volumePercent", percent).apply()
-        app.logBus.status("Playback volume changed")
+        app.notifyPlaybackStateChanged()
     }
 
     private fun syncVolume(percent: Int) {
