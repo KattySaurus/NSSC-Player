@@ -155,29 +155,23 @@ class PlaybackQueueTest {
         val queue = queue()
         queue.start(tracks, 1, ShuffleScope.OFF)
         queue.enqueue(tracks[5])
-        assertEquals(listOf("a3", "b1", "b2", "c1", "nested1", "sibling", "c1"),
+        assertEquals(listOf("c1", "a3", "b1", "b2", "nested1", "sibling"),
             queue.upcomingSnapshot().map { it.id })
+        assertEquals(listOf("c1"), queue.manualUpcomingSnapshot().map { it.id })
     }
 
-    @Test fun upcomingTracksCanBeRemovedAndReorderedWithoutChangingCurrentTrack() {
+    @Test fun explicitQueueCanBeRemovedAndReorderedWithoutChangingCurrentTrack() {
         val queue = queue()
         queue.start(tracks, 0, ShuffleScope.OFF)
         queue.enqueue(tracks[5])
         queue.enqueue(tracks[7])
         assertEquals("a1", queue.current()?.id)
-        // The source playlist's remaining tracks are already in the upcoming
-        // queue. Move the newly appended sibling track to the front, then
-        // remove the appended c1 without disturbing the current track.
-        assertEquals(true, queue.moveUpcoming(8, 0))
-        assertEquals(
-            listOf("sibling", "a2", "a3", "b1", "b2", "c1", "nested1", "sibling", "c1"),
-            queue.upcomingSnapshot().map { it.id }
-        )
-        assertEquals("c1", queue.removeUpcoming(8)?.id)
-        assertEquals(
-            listOf("sibling", "a2", "a3", "b1", "b2", "c1", "nested1", "sibling"),
-            queue.upcomingSnapshot().map { it.id }
-        )
+        assertEquals(true, queue.moveUpcoming(1, 0))
+        assertEquals(listOf("sibling", "c1"), queue.manualUpcomingSnapshot().map { it.id })
+        assertEquals("c1", queue.removeUpcoming(1)?.id)
+        assertEquals(listOf("sibling"), queue.manualUpcomingSnapshot().map { it.id })
+        assertEquals(listOf("sibling", "a2", "a3", "b1", "b2", "c1", "nested1"),
+            queue.upcomingSnapshot().map { it.id })
         assertEquals("a1", queue.current()?.id)
     }
 
