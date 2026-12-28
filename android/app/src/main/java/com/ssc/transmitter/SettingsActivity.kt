@@ -298,8 +298,6 @@ class SettingsActivity : AppCompatActivity() {
             }
         })
         settingsParent.addView(appearancePanel, statusIndex + 1)
-        settingsParent.addView(toolsButton, statusIndex + 2)
-        settingsParent.addView(diagnosticsPanel, statusIndex + 3)
         deviceList = findViewById(R.id.setDeviceList)
         scanList = findViewById(R.id.setScanList)
         // Headphone discovery and pairing live in the dedicated Bluetooth tab.
@@ -440,6 +438,12 @@ class SettingsActivity : AppCompatActivity() {
         connectButton.setOnClickListener { onConnect() }
         findViewById<Button>(R.id.setBtnDisconnect).setOnClickListener { onDisconnect() }
         findViewById<Button>(R.id.setBtnClose).setOnClickListener { finish() }
+
+        // Primary settings first; optional tools and diagnostics stay at the bottom.
+        val closeButton = findViewById<Button>(R.id.setBtnClose)
+        val closeIndex = settingsParent.indexOfChild(closeButton)
+        settingsParent.addView(toolsButton, closeIndex)
+        settingsParent.addView(diagnosticsPanel, closeIndex + 1)
 
         statusView.text = app.adapterName?.let { "$it - ${app.logBus.lastStatus}" }
             ?: "no adapter - ${app.logBus.lastStatus}"
