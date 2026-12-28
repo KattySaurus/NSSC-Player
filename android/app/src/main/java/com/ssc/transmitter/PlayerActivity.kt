@@ -117,6 +117,7 @@ class PlayerActivity : AppCompatActivity() {
         ui.value = ui.value.copy(tab = savedTab)
         volumePercent = prefs.getInt("volumePercent", 30).coerceIn(0, 100)
         replayGainEnabled = prefs.getBoolean("replayGainEnabled", true)
+        app.replayGainEnabled = replayGainEnabled
         player.volumePercent = volumePercent
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
