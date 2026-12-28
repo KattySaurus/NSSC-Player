@@ -424,16 +424,32 @@ class PlaybackService : Service() {
         app.logBus.log("PlaybackService executing media command: $command")
         when (command) {
             "play" -> if (!app.player.isPlaying) {
-                val track = app.currentTrack ?: app.playbackQueue.startQueuedIfIdle()
-                    ?: app.libraryTracks.firstOrNull()
-                if (track != null) {
-                    if (app.currentTrack == null) app.currentTrack = track
-                    playTrack(track, app.pausedPositionMs, true)
-                } else app.logBus.log("Play ignored: no current track or queue")
+                var track = app.currentTrack
+                if (track == null) {
+                    track = app.playbackQueue.startQueuedIfIdle()
+                    if (track == null) {
+                        track = app.libraryTracks.firstOrNull()
+                        if (track != null) {
+                            val folderTracks = if (track.folderPath.isBlank())
+                                app.libraryTracks.filter { it.folderPath.isBlank() }
+                            else app.libraryTracks.filter {
+                                it.folderPath == track.folderPath ||
+                                    it.folderPath.startsWith(track.folderPath + "/")
+                            }
+                            val index = folderTracks.indexOfFirst { it.uri == track.uri }
+                            if (index >= 0) app.playbackQueue.start(folderTracks, index,
+                                ShuffleScope.OFF)
+                        }
+                    }
+                    app.currentTrack = track
+                }
+                if (track != null) playTrack(track, app.pausedPositionMs, true)
+                else app.logBus.log("Play ignored: no current track or queue")
             }
             "pause", "sleepTimer" -> pausePlayback(command)
             "next" -> nextTrack()
             "previous" -> previousTrack()
+            "volume" -> app.logBus.status("Playback volume changed")
             else -> app.logBus.log("Unknown service playback command: $command")
         }
     }
@@ -593,7 +609,7 @@ class PlaybackService : Service() {
         app.player.volumePercent = percent
         getSharedPreferences("ssc_transmitter", MODE_PRIVATE).edit()
             .putInt("volumePercent", percent).apply()
-        app.player.volumePercent = percent
+        app.logBus.status("Playback volume changed")
     }
 
     private fun syncVolume(percent: Int) {
