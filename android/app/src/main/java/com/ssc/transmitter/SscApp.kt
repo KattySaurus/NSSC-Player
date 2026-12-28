@@ -94,6 +94,7 @@ class SscApp : Application() {
     @Volatile var bluetoothScanActive: Boolean = false
     @Volatile var btstackActive = false
         private set
+    @Volatile private var savedDeviceAutoConnectAttempted = false
     @Volatile var btstackStatus: String = "Not enabled"
         private set
     val btstack: BtstackBackend by lazy {
@@ -105,6 +106,32 @@ class SscApp : Application() {
             { state ->
                 btstackStatus = state
                 val normalized = state.lowercase()
+                if (!savedDeviceAutoConnectAttempted &&
+                    normalized.startsWith("btstack ready:")) {
+                    // One attempt per app process; never reclaim the earbuds in the background.
+                    savedDeviceAutoConnectAttempted = true
+                    val savedAddress = getSharedPreferences("ssc_transmitter", Context.MODE_PRIVATE)
+                        .getString("lastAddr", null)
+                    if (!savedAddress.isNullOrBlank()) {
+                        try {
+                            btstack.configureAudio(a2dp.mode, a2dp.bitrate) { a2dp.pcmSource }
+                            val queued = btstack.connect(savedAddress)
+                            bluetoothFlowStatus = if (queued) {
+                                "Reconnecting to saved device · $savedAddress"
+                            } else {
+                                "Saved device reconnect could not be started · connect manually"
+                            }
+                            logBus.log(if (queued) {
+                                "App-start reconnect queued for saved Bluetooth device $savedAddress"
+                            } else {
+                                "App-start reconnect request rejected for $savedAddress"
+                            })
+                        } catch (t: Throwable) {
+                            bluetoothFlowStatus = "Saved device reconnect failed · ${t.message ?: t.javaClass.simpleName}"
+                            logBus.log("App-start saved-device reconnect exception: ${t.stackTraceToString().take(1000)}")
+                        }
+                    }
+                }
                 bluetoothFlowStatus = when {
                     normalized.contains("stream started") ||
                         normalized.contains("media transport ready") ->
