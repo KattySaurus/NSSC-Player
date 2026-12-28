@@ -82,6 +82,15 @@ class SscApp : Application() {
 
     val logBus = LogBus()
     val mediaCommandRouter = MediaCommandRouter { logBus.log(it) }
+    // Playback state is application-scoped so the foreground service and UI
+    // operate on the same queue and current track across Activity recreation.
+    val playbackQueue = PlaybackQueue<Track>({ it.uri.toString() }, { it.folderPath })
+    val libraryTracks = mutableListOf<Track>()
+    @Volatile var currentTrack: Track? = null
+    @Volatile var pausedPositionMs: Long = 0L
+    @Volatile var playbackPaused: Boolean = false
+    @Volatile var replayGainEnabled: Boolean = true
+    @Volatile var sourceSpecs: String = ""
     val hci: UsbHciManager by lazy { UsbHciManager { logBus.log(it) } }
     val a2dp: A2dpSource by lazy {
         A2dpSource(hci, this, { logBus.log(it) }, { logBus.status(it) })
