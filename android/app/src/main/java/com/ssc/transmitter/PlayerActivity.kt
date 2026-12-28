@@ -298,6 +298,8 @@ class PlayerActivity : AppCompatActivity() {
             queuedTracks = playbackQueue.upcomingSnapshot(),
             queueSize = playbackQueue.upcomingSnapshot().size,
             discoveredDevices = app.btstackFound.toList(),
+            savedDeviceAddress = prefs.getString("lastAddr", null),
+            savedDeviceName = prefs.getString("lastDeviceName", null),
             bluetoothFlowStatus = app.bluetoothFlowStatus,
             scanningBluetooth = app.bluetoothScanActive,
             sscReady = app.btstackActive && app.btstack.sscReady
@@ -348,8 +350,12 @@ class PlayerActivity : AppCompatActivity() {
             app.btstack.configureAudio(a2dp.mode, a2dp.bitrate) { a2dp.pcmSource }
             val queued = app.btstack.connect(address)
             if (queued) {
-                prefs.edit().putString("lastAddr", address).apply()
-                app.bluetoothFlowStatus = "Connecting to $address · waiting for A2DP and SSC negotiation"
+                val deviceName = app.btstackFound.firstOrNull { it.address == address }?.name
+                prefs.edit()
+                    .putString("lastAddr", address)
+                    .putString("lastDeviceName", deviceName?.takeIf { it.isNotBlank() })
+                    .apply()
+                app.bluetoothFlowStatus = "Connecting to ${deviceName?.takeIf { it.isNotBlank() } ?: address} · waiting for A2DP and SSC negotiation"
             } else {
                 app.bluetoothFlowStatus = "Connection request rejected · try scanning again"
             }
