@@ -102,27 +102,6 @@ class PlayerActivity : AppCompatActivity() {
         }
 
     private val statusListener: (String) -> Unit = { runOnUiThread { refreshUi() } }
-    private val mediaReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context?, intent: Intent?) {
-            when (intent?.getStringExtra(PlaybackService.EXTRA_COMMAND)) {
-                "play" -> if (!player.isPlaying) togglePlayback()
-                "pause" -> if (player.isPlaying) togglePlayback()
-                "sleepTimer" -> if (player.isPlaying) {
-                    pausedPositionMs = player.positionMs
-                    player.close()
-                    paused = true
-                    persistPlaybackSession(pausedPositionMs)
-                    PlaybackService.publishState(this@PlayerActivity, false, pausedPositionMs, releaseWakeLock = true, reason = "sleep timer")
-                    Toast.makeText(this@PlayerActivity, "Sleep timer paused playback", Toast.LENGTH_SHORT).show()
-                    refreshUi()
-                }
-                "next" -> nextTrack()
-                "previous" -> previousTrack()
-                "seek" -> seekTo(intent.getLongExtra(PlaybackService.EXTRA_POSITION, 0L))
-                "volume" -> applySystemVolume(intent.getIntExtra(PlaybackService.EXTRA_VOLUME, 30))
-            }
-        }
-    }
 
     private var activeDecoderErrorListener: ((String) -> Unit)? = null
 
@@ -171,8 +150,27 @@ class PlayerActivity : AppCompatActivity() {
             PackageManager.PERMISSION_GRANTED) {
             notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
-        ContextCompat.registerReceiver(this, mediaReceiver,
-            IntentFilter(PlaybackService.ACTION_COMMAND), ContextCompat.RECEIVER_NOT_EXPORTED)
+        app.mediaCommandRouter.attach(this) { command ->
+            when (command.name) {
+                "play" -> if (!player.isPlaying) togglePlayback()
+                "pause" -> if (player.isPlaying) togglePlayback()
+                "sleepTimer" -> if (player.isPlaying) {
+                    pausedPositionMs = player.positionMs
+                    player.close()
+                    paused = true
+                    persistPlaybackSession(pausedPositionMs)
+                    PlaybackService.publishState(this, false, pausedPositionMs,
+                        releaseWakeLock = true, reason = "sleep timer")
+                    Toast.makeText(this, "Sleep timer paused playback", Toast.LENGTH_SHORT).show()
+                    refreshUi()
+                }
+                "next" -> nextTrack()
+                "previous" -> previousTrack()
+                "seek" -> seekTo(command.positionMs)
+                "volume" -> applySystemVolume(command.volumePercent)
+                else -> app.logBus.log("Unknown routed media command: ${command.name}")
+            }
+        }
 
         setContent {
             NsscPlayerTheme {
@@ -267,7 +265,7 @@ class PlayerActivity : AppCompatActivity() {
     override fun onDestroy() {
         persistPlaybackSession()
         handler.removeCallbacks(progressTask)
-        try { unregisterReceiver(mediaReceiver) } catch (_: Exception) {}
+        app.mediaCommandRouter.detach(this)
         if (player.onFinished === finishedListener) player.onFinished = null
         activeDecoderErrorListener?.let { if (player.onError === it) player.onError = null }
         super.onDestroy()
