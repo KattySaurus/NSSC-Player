@@ -219,6 +219,7 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun refreshUi() {
+        volumePercent = prefs.getInt("volumePercent", volumePercent).coerceIn(0, 100)
         val status = app.logBus.lastStatus
         val ready = app.btstackActive && app.btstack.hostReady
         ui.value = ui.value.copy(
