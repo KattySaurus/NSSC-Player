@@ -190,4 +190,51 @@ class PlaybackQueueTest {
         assertEquals(listOf("b2"), queue.upcomingSnapshot().map { it.id })
     }
 
+
+    @Test fun manualQueuePlaysBeforeAutomaticTracksInNormalPlayback() {
+        val queue = queue()
+        queue.start(tracks, 0, ShuffleScope.OFF)
+        queue.enqueue(tracks[5])
+        queue.enqueue(tracks[3])
+        assertEquals(listOf("c1", "b1"), queue.manualUpcomingSnapshot().map { it.id })
+        assertEquals("c1", queue.next()?.id)
+        assertEquals("b1", queue.next()?.id)
+        assertEquals("a2", queue.next()?.id)
+        assertEquals(emptyList<String>(), queue.manualUpcomingSnapshot().map { it.id })
+    }
+
+    @Test fun queueUiContainsOnlyExplicitlyAddedTracks() {
+        val queue = queue()
+        queue.start(tracks, 0, ShuffleScope.OFF)
+        assertEquals(emptyList<String>(), queue.manualUpcomingSnapshot().map { it.id })
+        queue.enqueue(tracks[5])
+        assertEquals(listOf("c1"), queue.manualUpcomingSnapshot().map { it.id })
+    }
+
+    @Test fun explicitQueueCanBeReorderedAndRemovedWithoutTouchingAutomaticOrder() {
+        val queue = queue()
+        queue.start(tracks, 0, ShuffleScope.OFF)
+        queue.enqueue(tracks[5])
+        queue.enqueue(tracks[3])
+        assertEquals(true, queue.moveUpcoming(1, 0))
+        assertEquals(listOf("b1", "c1"), queue.manualUpcomingSnapshot().map { it.id })
+        assertEquals("c1", queue.removeUpcoming(1)?.id)
+        assertEquals(listOf("b1"), queue.manualUpcomingSnapshot().map { it.id })
+        assertEquals("b1", queue.next()?.id)
+        assertEquals("a2", queue.next()?.id)
+    }
+
+    @Test fun shuffleQueueResumesTheOriginalShuffledSequenceAfterManualTracks() {
+        val queue = queue()
+        queue.start(tracks, 0, ShuffleScope.LIBRARY, Random(137))
+        val first = queue.current()!!.id
+        val automaticRemainder = queue.upcomingSnapshot().map { it.id }
+        val manual = tracks.first { it.id != first }
+        queue.enqueue(manual)
+        assertEquals(listOf(manual.id), queue.manualUpcomingSnapshot().map { it.id })
+        assertEquals(manual.id, queue.next()?.id)
+        assertEquals(emptyList<String>(), queue.manualUpcomingSnapshot().map { it.id })
+        assertEquals(automaticRemainder, queue.upcomingSnapshot().map { it.id })
+    }
+
 }
