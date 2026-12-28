@@ -66,6 +66,8 @@ data class PlayerUiState(
     val queueSize: Int = 0,
     val queuedTracks: List<Track> = emptyList(),
     val discoveredDevices: List<BtstackBackend.DiscoveredDevice> = emptyList(),
+    val savedDeviceAddress: String? = null,
+    val savedDeviceName: String? = null,
     val bluetoothFlowStatus: String = "Waiting for Bluetooth",
     val scanningBluetooth: Boolean = false,
     val sscReady: Boolean = false
@@ -739,10 +741,36 @@ private fun BluetoothScreen(
             if (state.sscReady) "Connected · SSC ready" else state.connectionStatus,
             when {
                 state.sscReady -> "Audio is streaming to your earbuds"
-                state.btstackReady -> "Ready to scan and pair"
+                state.btstackReady -> "Ready to connect to a saved device or pair new earbuds"
                 else -> state.bluetoothFlowStatus
             },
             state.connectionStatus.contains("connected", true) || state.sscReady)
+        if (!state.savedDeviceAddress.isNullOrBlank()) {
+            Surface(color = NsscSurface, shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
+                Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.Headphones, null, tint = NsscAccent,
+                        modifier = Modifier.size(28.dp))
+                    Spacer(Modifier.width(11.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(state.savedDeviceName?.takeIf { it.isNotBlank() } ?: "Last used earbuds",
+                            fontWeight = FontWeight.SemiBold, maxLines = 1,
+                            overflow = TextOverflow.Ellipsis)
+                        Text("Saved device · reconnect without scanning",
+                            color = NsscMuted, fontSize = 11.sp)
+                    }
+                    Button(
+                        onClick = { state.savedDeviceAddress?.let(onConnect) },
+                        enabled = state.adapterReady && state.btstackReady && !state.sscReady,
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                    ) {
+                        Icon(Icons.Rounded.Link, null)
+                        Spacer(Modifier.width(5.dp))
+                        Text("Reconnect")
+                    }
+                }
+            }
+        }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Button(onClick = onScan, modifier = Modifier.weight(1f),
                 enabled = state.adapterReady && state.btstackReady,
@@ -763,8 +791,10 @@ private fun BluetoothScreen(
         Text(state.bluetoothFlowStatus, color = NsscMuted, fontSize = 12.sp,
             modifier = Modifier.padding(vertical = 8.dp))
         if (state.discoveredDevices.isEmpty()) {
-            Text(if (state.scanningBluetooth) "Searching nearby… Put your earbuds in pairing mode."
-                else "No headphones discovered yet. Plug in the adapter; NSSC will initialise BTstack and scan automatically.",
+            Text(if (state.scanningBluetooth) "Searching nearby… Put new earbuds in pairing mode."
+                else if (!state.savedDeviceAddress.isNullOrBlank())
+                    "No new devices discovered. Use Reconnect above for your saved earbuds; pairing mode is only needed when adding a new device."
+                else "No headphones discovered yet. Put new earbuds in pairing mode, then tap Scan.",
                 color = NsscMuted, fontSize = 12.sp)
         } else {
             Text("NEARBY DEVICES", color = NsscMuted, fontSize = 10.sp,
@@ -780,11 +810,15 @@ private fun BluetoothScreen(
                             Text(device.name.ifBlank { "Unknown Bluetooth device" },
                                 fontWeight = FontWeight.SemiBold, maxLines = 1,
                                 overflow = TextOverflow.Ellipsis)
-                            Text("Available to pair", color = NsscMuted, fontSize = 11.sp)
+                            Text(
+                                if (device.address == state.savedDeviceAddress) "Previously used device"
+                                else "Available to pair",
+                                color = NsscMuted, fontSize = 11.sp
+                            )
                         }
                         Button(onClick = { onConnect(device.address) },
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)) {
-                            Text("Pair & connect")
+                            Text(if (device.address == state.savedDeviceAddress) "Connect" else "Pair & connect")
                         }
                     }
                 }
@@ -793,7 +827,7 @@ private fun BluetoothScreen(
         Spacer(Modifier.height(20.dp))
         HorizontalDivider(color = NsscSurfaceHigh)
         Spacer(Modifier.height(12.dp))
-        Text("Put your Galaxy Buds into pairing mode, tap Scan, then choose them from the list.",
+        Text("Pairing mode is only needed the first time. After a successful pairing, use Reconnect above; NSSC remembers the device address and its app-private Bluetooth bond.",
             color = NsscMuted, fontSize = 12.sp)
     }
 }
