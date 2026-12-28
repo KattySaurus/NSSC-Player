@@ -54,6 +54,7 @@ class PlaybackQueue<T>(
         when (scope) {
             ShuffleScope.OFF -> {
                 items.addAll(eligible)
+                manualQueue.addAll(queued)
                 cursor = items.indexOfFirst { keyOf(it) == keyOf(selected) }
             }
             ShuffleScope.LIBRARY -> {
@@ -131,6 +132,13 @@ class PlaybackQueue<T>(
 
     @Synchronized
     fun next(): T? {
+        if (activeScope == ShuffleScope.OFF && manualQueue.isNotEmpty()) {
+            val queued = manualQueue.removeAt(0)
+            val insertAt = (cursor + 1).coerceIn(0, items.size)
+            items.add(insertAt, queued)
+            cursor = insertAt
+            return current()
+        }
         if (cursor + 1 < items.size) {
             cursor++
             return current()
@@ -157,12 +165,20 @@ class PlaybackQueue<T>(
         return current()
     }
 
-    /** Upcoming order includes the manual queue at its mode-specific position. */
+    /** Full playback order, including automatic tracks and explicit additions. */
     @Synchronized fun upcomingSnapshot(): List<T> {
         val automatic = if (cursor < 0) items.toList() else items.drop(cursor + 1)
-        return if (activeScope == ShuffleScope.OFF) automatic + manualQueue
+        return if (activeScope == ShuffleScope.OFF) manualQueue.toList() + automatic
             else automatic
     }
+
+    /** Only tracks explicitly added by the user; automatic playlist tracks stay out of the queue UI. */
+    @Synchronized fun manualUpcomingSnapshot(): List<T> =
+        if (activeScope == ShuffleScope.OFF) manualQueue.toList()
+        else if (manualBoundaryIndex > (cursor + 1).coerceAtLeast(0)) {
+            val start = (cursor + 1).coerceAtLeast(0)
+            items.subList(start, manualBoundaryIndex.coerceAtMost(items.size)).toList()
+        } else emptyList()
 
     /** Start the first queued item when the queue was built before playback. */
     @Synchronized fun startQueuedIfIdle(): T? {
@@ -192,39 +208,29 @@ class PlaybackQueue<T>(
 
     @Synchronized fun removeUpcoming(index: Int): T? {
         if (index < 0) return null
-        val autoStart = cursor + 1
-        val automaticCount = (items.size - autoStart).coerceAtLeast(0)
         if (activeScope == ShuffleScope.OFF) {
-            return if (index < automaticCount) items.removeAt(autoStart + index)
-            else manualQueue.getOrNull(index - automaticCount)?.let {
-                manualQueue.removeAt(index - automaticCount)
-            }
+            return manualQueue.getOrNull(index)?.let { manualQueue.removeAt(index) }
         }
-        val actualIndex = autoStart + index
-        if (actualIndex !in items.indices) return null
-        if (actualIndex < manualBoundaryIndex) manualBoundaryIndex--
+        val actualIndex = (cursor + 1).coerceAtLeast(0) + index
+        if (actualIndex !in items.indices || actualIndex >= manualBoundaryIndex) return null
+        manualBoundaryIndex--
         return items.removeAt(actualIndex)
     }
 
+    /** Reorders only explicit queue entries, never the automatic playlist/shuffle bag. */
     @Synchronized fun moveUpcoming(fromIndex: Int, toIndex: Int): Boolean {
-        val upcoming = upcomingSnapshot().toMutableList()
-        if (fromIndex !in upcoming.indices || toIndex !in upcoming.indices) return false
-        val moved = upcoming.removeAt(fromIndex)
-        upcoming.add(toIndex, moved)
+        val manual = manualUpcomingSnapshot().toMutableList()
+        if (fromIndex !in manual.indices || toIndex !in manual.indices) return false
+        val moved = manual.removeAt(fromIndex)
+        manual.add(toIndex, moved)
         if (activeScope == ShuffleScope.OFF) {
-            val automaticCount = (items.size - (cursor + 1)).coerceAtLeast(0)
-            while (items.size > cursor + 1) items.removeAt(items.lastIndex)
-            items.addAll(upcoming.take(automaticCount))
             manualQueue.clear()
-            manualQueue.addAll(upcoming.drop(automaticCount))
+            manualQueue.addAll(manual)
         } else {
-            val manualCount = manualUpcomingCount()
-            val base = cursor + 1
-            while (items.size > base) items.removeAt(items.lastIndex)
-            items.addAll(upcoming)
-            manualBoundaryIndex = base + manualCount
-            if (fromIndex < manualCount && toIndex >= manualCount) manualBoundaryIndex--
-            else if (fromIndex >= manualCount && toIndex < manualCount) manualBoundaryIndex++
+            val base = (cursor + 1).coerceAtLeast(0)
+            repeat(manualUpcomingCount()) { items.removeAt(base) }
+            items.addAll(base, manual)
+            manualBoundaryIndex = base + manual.size
         }
         return true
     }
