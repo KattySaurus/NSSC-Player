@@ -58,6 +58,7 @@ class PlayerActivity : AppCompatActivity() {
     private var replayGainEnabled = true
     private var scanGeneration = 0
     private var lastSessionPersistAtMs = 0L
+    private var lastArtworkTrackUri: Uri? = null
     private val artworkExecutor = Executors.newFixedThreadPool(4) { runnable ->
         Thread(runnable, "nssc-artwork-worker").apply { isDaemon = true }
     }
@@ -110,6 +111,7 @@ class PlayerActivity : AppCompatActivity() {
         }
 
     private val statusListener: (String) -> Unit = { runOnUiThread { refreshUi() } }
+    private val playbackStateListener: () -> Unit = { runOnUiThread { refreshUi() } }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -201,6 +203,7 @@ class PlayerActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         app.logBus.addStatusListener(statusListener)
+        app.addPlaybackStateListener(playbackStateListener)
         handler.removeCallbacks(progressTask)
         handler.post(progressTask)
         refreshUi()
@@ -209,6 +212,7 @@ class PlayerActivity : AppCompatActivity() {
     override fun onPause() {
         persistPlaybackSession()
         app.logBus.removeStatusListener(statusListener)
+        app.removePlaybackStateListener(playbackStateListener)
         handler.removeCallbacks(progressTask)
         super.onPause()
     }
@@ -221,6 +225,11 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun refreshUi() {
         volumePercent = prefs.getInt("volumePercent", volumePercent).coerceIn(0, 100)
+        val selectedTrack = currentTrack
+        if (selectedTrack?.uri != lastArtworkTrackUri) {
+            lastArtworkTrackUri = selectedTrack?.uri
+            if (selectedTrack != null) loadArtwork(selectedTrack)
+        }
         val status = app.logBus.lastStatus
         val ready = app.btstackActive && app.btstack.hostReady
         ui.value = ui.value.copy(
