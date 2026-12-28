@@ -579,16 +579,29 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun loadArtwork(track: Track) {
-        if (track.largeArtLoaded) return
+        // A previous decode can finish without finding embedded art. Retry
+        // whenever the track is selected until a real bitmap is available.
+        if (track.largeArt != null) {
+            track.largeArtLoaded = true
+            return
+        }
+        track.largeArtLoaded = false
         val key = "player:" + track.uri
         if (!pendingArtwork.add(key)) return
         artworkExecutor.execute {
-            val art = Library.loadArtwork(applicationContext, track.uri, Library.PLAYER_ART_PX)
-            track.largeArt = art
-            track.largeArtLoaded = true
-            pendingArtwork.remove(key)
-            runOnUiThread {
-                if (currentTrack?.uri == track.uri) refreshUi()
+            try {
+                val art = Library.loadArtwork(applicationContext, track.uri, Library.PLAYER_ART_PX)
+                track.largeArt = art
+                track.largeArtLoaded = art != null
+                if (art == null) app.logBus.log("No embedded player artwork found for " + track.name)
+            } catch (t: Exception) {
+                track.largeArtLoaded = false
+                app.logBus.log("Artwork load failed for " + track.name + ": " + t.javaClass.simpleName + ": " + t.message)
+            } finally {
+                pendingArtwork.remove(key)
+                runOnUiThread {
+                    if (currentTrack?.uri == track.uri) refreshUi()
+                }
             }
         }
     }
