@@ -86,10 +86,15 @@ class PlaybackService : Service() {
         }
 
         fun sendCommand(context: Context, command: String) {
-            context.startService(Intent(context, PlaybackService::class.java).apply {
+            val intent = Intent(context, PlaybackService::class.java).apply {
                 action = ACTION_COMMAND
                 putExtra(EXTRA_COMMAND, command)
-            })
+            }
+            if (command == "play") {
+                androidx.core.content.ContextCompat.startForegroundService(context, intent)
+            } else {
+                context.startService(intent)
+            }
         }
 
         fun sendSeek(context: Context, positionMs: Long) {
@@ -464,6 +469,7 @@ class PlaybackService : Service() {
         val app = application as SscApp
         val player = app.player
         try {
+            if (startPlayback) ensureForeground()
             val format = player.inspect(track.uri)
             val mode = app.a2dp.mode
             player.close()
