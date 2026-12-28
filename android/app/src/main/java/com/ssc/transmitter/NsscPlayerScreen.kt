@@ -464,14 +464,38 @@ private fun LibraryScreen(
     onQueueTrack: (Track) -> Unit
 ) {
     var searchQuery by remember { mutableStateOf("") }
-    val directTracks = FolderBrowser.tracksInFolder(state.tracks, state.currentFolder) { it.folderPath }
-        .filter { searchQuery.isBlank() || it.title.contains(searchQuery, true) ||
-            it.artist.contains(searchQuery, true) || it.album.contains(searchQuery, true) }
+    val query = searchQuery.trim()
+    // Build the complete folder index once per library scan. Search must not be
+    // constrained by the folder currently being browsed.
+    val allFolders = remember(state.tracks) {
+        val paths = state.tracks.map { it.folderPath }
+        val found = mutableListOf<FolderEntry>()
+        var parents = listOf("")
+        while (parents.isNotEmpty()) {
+            val children = parents.flatMap { FolderBrowser.childFolders(paths, it) }
+            if (children.isEmpty()) break
+            found.addAll(children)
+            parents = children.map { it.path }.distinct()
+        }
+        found.distinctBy { it.path }
+    }
+    val directTracks = if (query.isBlank()) {
+        FolderBrowser.tracksInFolder(state.tracks, state.currentFolder) { it.folderPath }
+    } else {
+        state.tracks.filter { track ->
+            track.title.contains(query, true) || track.name.contains(query, true) ||
+                track.artist.contains(query, true) || track.album.contains(query, true) ||
+                track.folderPath.contains(query, true)
+        }
+    }
     val folderTreeTracks = if (state.currentFolder.isBlank()) state.tracks else state.tracks.filter {
         it.folderPath == state.currentFolder || it.folderPath.startsWith("${state.currentFolder}/")
     }
-    val folders = FolderBrowser.childFolders(state.tracks.map { it.folderPath }, state.currentFolder)
-        .filter { searchQuery.isBlank() || it.name.contains(searchQuery, true) }
+    val folders = if (query.isBlank()) {
+        FolderBrowser.childFolders(state.tracks.map { it.folderPath }, state.currentFolder)
+    } else {
+        allFolders.filter { it.name.contains(query, true) || it.path.contains(query, true) }
+    }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically) {
@@ -568,7 +592,7 @@ private fun LibraryScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (folders.isEmpty() && directTracks.isEmpty()) {
                     item {
-                        Text("No matches in this folder.", color = NsscMuted,
+                        Text(if (query.isBlank()) "No tracks or folders here." else "No matches across your scanned library.", color = NsscMuted,
                             modifier = Modifier.fillMaxWidth().padding(24.dp),
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center)
                     }
