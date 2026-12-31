@@ -214,7 +214,10 @@ class PlaybackQueue<T>(
             val automaticIndex = (cursor + 1).coerceAtLeast(0) until items.size
             val index = automaticIndex.firstOrNull { keyOf(items[it]) == key }
             if (index != null) {
-                manualOriginalPositions[key] = index
+                // Account for earlier queued items already removed from the
+                // automatic list so restoration preserves the original order.
+                val originalIndex = index + manualOriginalPositions.values.count { it <= index }
+                manualOriginalPositions[key] = originalIndex
                 items.removeAt(index)
             }
             manualQueue.add(track)
