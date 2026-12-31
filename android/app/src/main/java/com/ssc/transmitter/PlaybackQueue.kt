@@ -198,7 +198,9 @@ class PlaybackQueue<T>(
     @Synchronized fun startQueuedIfIdle(): T? {
         if (cursor < 0) {
             if (items.isEmpty() && manualQueue.isNotEmpty()) {
-                items.add(manualQueue.removeAt(0))
+                val first = manualQueue.removeAt(0)
+                manualOriginalPositions.remove(keyOf(first))
+                items.add(first)
             }
             if (items.isNotEmpty()) cursor = 0
         }
@@ -271,6 +273,7 @@ class PlaybackQueue<T>(
                 restoredManualBoundaryIndex: Int = -1) {
         items.clear()
         manualQueue.clear()
+        manualOriginalPositions.clear()
         activeScope = if (restoredItems.isEmpty()) ShuffleScope.OFF else scope
         if (activeScope == ShuffleScope.OFF) {
             val manualCount = restoredManualUpcomingCount.coerceIn(0, restoredItems.size)
