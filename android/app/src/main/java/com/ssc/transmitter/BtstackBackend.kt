@@ -32,6 +32,7 @@ class BtstackBackend(private val context: Context, private val hci: UsbHciManage
     @Volatile private var lastConnectedAddress: String? = null
     @Volatile private var pendingReconnectAddress: String? = null
     @Volatile private var connectionRequestPending = false
+    @Volatile private var connectionRequestStartedAtMs = 0L
     /** Called only for an unexpected peer disconnect, never for our own disconnect(). */
     @Volatile var onUnexpectedDisconnect: ((String) -> Unit)? = null
     @Volatile var framesSent = 0L
@@ -163,6 +164,7 @@ class BtstackBackend(private val context: Context, private val hci: UsbHciManage
             streamReady = false
             mediaMtu = 0
             connectionRequestPending = false
+            connectionRequestStartedAtMs = 0L
             stopAudio()
         } else if (failed) {
             connectionRequestPending = false
@@ -200,6 +202,7 @@ class BtstackBackend(private val context: Context, private val hci: UsbHciManage
         mediaMtu = mtu
         streamReady = true
         connectionRequestPending = false
+        connectionRequestStartedAtMs = 0L
         hci.rawTraceEnabled = false
         onLog("BTstack A2DP media transport ready; MTU=$mtu")
         onState("SSC stream started; media MTU=$mtu")
@@ -527,18 +530,29 @@ class BtstackBackend(private val context: Context, private val hci: UsbHciManage
         if (!running || address.isBlank()) return false
         if (streamReady) return true
         if (connectionRequestPending) {
-            onLog("Reconnect request ignored: a Bluetooth connection attempt is already in progress")
-            return true
+            val ageMs = System.currentTimeMillis() - connectionRequestStartedAtMs
+            if (ageMs < 15000L) {
+                onLog("Reconnect request ignored: connection attempt is still in progress (${ageMs}ms)")
+                return true
+            }
+            onLog("Previous Bluetooth connection attempt timed out after ${ageMs}ms; resetting it before retry")
+            connectionRequestPending = false
+            connectionRequestStartedAtMs = 0L
+            try { nativeDisconnect() } catch (t: Throwable) {
+                onLog("Timed-out BTstack connection cleanup failed safely: ${t.javaClass.simpleName}: ${t.message}")
+            }
         }
         lastConnectedAddress = address
         pendingReconnectAddress = null
         hci.rawTraceEnabled = true
         return try {
             connectionRequestPending = nativeConnect(address) != 0
+            connectionRequestStartedAtMs = if (connectionRequestPending) System.currentTimeMillis() else 0L
             if (!connectionRequestPending) onLog("BTstack rejected connection request for $address")
             connectionRequestPending
         } catch (t: Throwable) {
             connectionRequestPending = false
+            connectionRequestStartedAtMs = 0L
             onLog("BTstack connection request failed safely: ${t.javaClass.simpleName}: ${t.message}")
             false
         }
@@ -547,6 +561,7 @@ class BtstackBackend(private val context: Context, private val hci: UsbHciManage
         pendingReconnectAddress = null
         lastConnectedAddress = null
         connectionRequestPending = false
+        connectionRequestStartedAtMs = 0L
         streamReady = false
         mediaMtu = 0
         stopAudio()
