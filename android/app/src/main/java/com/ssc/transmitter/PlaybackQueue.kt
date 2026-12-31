@@ -109,7 +109,6 @@ class PlaybackQueue<T>(
         val manualAfterKeys = manualAfterCurrent.map { keyOf(it) }.toSet()
         items.clear()
         manualQueue.clear()
-        manualOriginalPositions.clear()
         items += first
         items.addAll(manualAfterCurrent)
         items.addAll(shuffled.filter {
