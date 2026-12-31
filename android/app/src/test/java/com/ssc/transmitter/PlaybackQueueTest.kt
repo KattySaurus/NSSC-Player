@@ -175,6 +175,18 @@ class PlaybackQueueTest {
         assertEquals("a1", queue.current()?.id)
     }
 
+    @Test fun removingMultipleQueuedTracksRestoresAutomaticOrder() {
+        val queue = queue()
+        queue.start(tracks, 0, ShuffleScope.OFF)
+        queue.enqueue(tracks[5])
+        queue.enqueue(tracks[7])
+
+        assertEquals("c1", queue.removeUpcoming(0)?.id)
+        assertEquals("sibling", queue.removeUpcoming(0)?.id)
+        assertEquals(listOf("a2", "a3", "b1", "b2", "c1", "nested1", "sibling"),
+            queue.upcomingSnapshot().map { it.id })
+    }
+
     @Test fun queueCanBeBuiltBeforePlaybackStarts() {
         val queue = queue()
         queue.enqueue(tracks[3])
