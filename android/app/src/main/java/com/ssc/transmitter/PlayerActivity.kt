@@ -233,6 +233,11 @@ class PlayerActivity : AppCompatActivity() {
             lastArtworkTrackUri = selectedTrack?.uri
             if (selectedTrack != null) loadArtwork(selectedTrack)
         }
+        // Decode full-resolution artwork ahead of time for both the current
+        // track and the immediate next item in the real playback order. This
+        // avoids showing a blank placeholder on first play/skip while artwork
+        // is only being fetched after the track becomes current.
+        selectedTrack?.let { preloadPlayerArtwork(it) }
         val status = app.logBus.lastStatus
         val ready = app.btstackActive && app.btstack.hostReady
         ui.value = ui.value.copy(
@@ -516,6 +521,12 @@ class PlayerActivity : AppCompatActivity() {
                 }
             }
         }
+    }
+
+    private fun preloadPlayerArtwork(current: Track) {
+        if (!current.largeArtLoaded || current.largeArt == null) loadArtwork(current)
+        val next = playbackQueue.upcomingSnapshot().firstOrNull() ?: return
+        if (!next.largeArtLoaded || next.largeArt == null) loadArtwork(next)
     }
 
     private fun loadVisibleTrackArtwork() {
