@@ -19,9 +19,6 @@ class PlaybackQueue<T>(
     // Manual additions remain separate until consumed, so Shuffle All can
     // preserve them even when the current queue was built in normal mode.
     private val manualQueue = mutableListOf<T>()
-    // Original automatic positions let removing a queued item restore it to the
-    // playlist instead of silently deleting it from automatic playback.
-    private val manualOriginalPositions = mutableMapOf<String, Int>()
     private var cursor = -1
     // Absolute index of the first automatic item in shuffle mode.
     private var manualBoundaryIndex = -1
@@ -54,20 +51,12 @@ class PlaybackQueue<T>(
         val queued = pendingManualItems()
         items.clear()
         manualQueue.clear()
-        manualOriginalPositions.clear()
         when (scope) {
             ShuffleScope.OFF -> {
                 items.addAll(eligible)
+                manualQueue.addAll(queued.filterNot { keyOf(it) == keyOf(selected) }
+                    .distinctBy { keyOf(it) })
                 cursor = items.indexOfFirst { keyOf(it) == keyOf(selected) }
-                val queuedForLater = queued.filterNot { keyOf(it) == keyOf(selected) }
-                manualQueue.addAll(queuedForLater)
-                queuedForLater.mapNotNull { track ->
-                    val index = items.indexOfFirst { keyOf(it) == keyOf(track) }
-                    if (index > cursor) track to index else null
-                }.sortedByDescending { it.second }.forEach { (track, index) ->
-                    manualOriginalPositions[keyOf(track)] = index
-                    items.removeAt(index)
-                }
             }
             ShuffleScope.LIBRARY -> {
                 val manualKeys = queued.map { keyOf(it) }.toSet()
@@ -147,7 +136,10 @@ class PlaybackQueue<T>(
     fun next(): T? {
         if (activeScope == ShuffleScope.OFF && manualQueue.isNotEmpty()) {
             val queued = manualQueue.removeAt(0)
-            manualOriginalPositions.remove(keyOf(queued))
+            val queuedKey = keyOf(queued)
+            val automaticIndex = ((cursor + 1).coerceAtLeast(0) until items.size)
+                .firstOrNull { keyOf(items[it]) == queuedKey }
+            if (automaticIndex != null) items.removeAt(automaticIndex)
             val insertAt = (cursor + 1).coerceIn(0, items.size)
             items.add(insertAt, queued)
             cursor = insertAt
@@ -182,8 +174,9 @@ class PlaybackQueue<T>(
     /** Full playback order, including automatic tracks and explicit additions. */
     @Synchronized fun upcomingSnapshot(): List<T> {
         val automatic = if (cursor < 0) items.toList() else items.drop(cursor + 1)
-        return if (activeScope == ShuffleScope.OFF) manualQueue.toList() + automatic
-            else automatic
+        if (activeScope != ShuffleScope.OFF) return automatic
+        val manualKeys = manualQueue.map { keyOf(it) }.toSet()
+        return manualQueue.toList() + automatic.filterNot { keyOf(it) in manualKeys }
     }
 
     /** Only tracks explicitly added by the user; automatic playlist tracks stay out of the queue UI. */
@@ -198,9 +191,7 @@ class PlaybackQueue<T>(
     @Synchronized fun startQueuedIfIdle(): T? {
         if (cursor < 0) {
             if (items.isEmpty() && manualQueue.isNotEmpty()) {
-                val first = manualQueue.removeAt(0)
-                manualOriginalPositions.remove(keyOf(first))
-                items.add(first)
+                items.add(manualQueue.removeAt(0))
             }
             if (items.isNotEmpty()) cursor = 0
         }
@@ -209,18 +200,7 @@ class PlaybackQueue<T>(
 
     @Synchronized fun enqueue(track: T) {
         if (activeScope == ShuffleScope.OFF) {
-            val key = keyOf(track)
-            if (manualQueue.any { keyOf(it) == key }) return
-            val automaticIndex = (cursor + 1).coerceAtLeast(0) until items.size
-            val index = automaticIndex.firstOrNull { keyOf(items[it]) == key }
-            if (index != null) {
-                // Account for earlier queued items already removed from the
-                // automatic list so restoration preserves the original order.
-                val originalIndex = index + manualOriginalPositions.values.count { it <= index }
-                manualOriginalPositions[key] = originalIndex
-                items.removeAt(index)
-            }
-            manualQueue.add(track)
+            if (manualQueue.none { keyOf(it) == keyOf(track) }) manualQueue.add(track)
             return
         }
         val boundary = manualBoundaryIndex.coerceIn(cursor + 1, items.size)
@@ -236,13 +216,8 @@ class PlaybackQueue<T>(
     @Synchronized fun removeUpcoming(index: Int): T? {
         if (index < 0) return null
         if (activeScope == ShuffleScope.OFF) {
-            val removed = manualQueue.getOrNull(index) ?: return null
-            manualQueue.removeAt(index)
-            val originalIndex = manualOriginalPositions.remove(keyOf(removed))
-            if (originalIndex != null) {
-                items.add(originalIndex.coerceIn((cursor + 1).coerceAtLeast(0), items.size), removed)
-            }
-            return removed
+            if (index !in manualQueue.indices) return null
+            return manualQueue.removeAt(index)
         }
         val actualIndex = (cursor + 1).coerceAtLeast(0) + index
         if (actualIndex !in items.indices || actualIndex >= manualBoundaryIndex) return null
@@ -276,7 +251,6 @@ class PlaybackQueue<T>(
                 restoredManualBoundaryIndex: Int = -1) {
         items.clear()
         manualQueue.clear()
-        manualOriginalPositions.clear()
         activeScope = if (restoredItems.isEmpty()) ShuffleScope.OFF else scope
         if (activeScope == ShuffleScope.OFF) {
             val manualCount = restoredManualUpcomingCount.coerceIn(0, restoredItems.size)
@@ -316,7 +290,6 @@ class PlaybackQueue<T>(
     fun clear() {
         items.clear()
         manualQueue.clear()
-        manualOriginalPositions.clear()
         cursor = -1
         manualBoundaryIndex = -1
         activeScope = ShuffleScope.OFF
