@@ -31,6 +31,9 @@ class BtstackBackend(private val context: Context, private val hci: UsbHciManage
     @Volatile private var streamReady = false
     @Volatile private var lastConnectedAddress: String? = null
     @Volatile private var pendingReconnectAddress: String? = null
+    @Volatile private var connectionRequestPending = false
+    /** Called only for an unexpected peer disconnect, never for our own disconnect(). */
+    @Volatile var onUnexpectedDisconnect: ((String) -> Unit)? = null
     @Volatile var framesSent = 0L
         private set
     @Volatile var underruns = 0L
@@ -107,6 +110,7 @@ class BtstackBackend(private val context: Context, private val hci: UsbHciManage
         if (!running) return
         pendingReconnectAddress = null
         lastConnectedAddress = null
+        connectionRequestPending = false
         hostReady = false
         streamReady = false
         mediaMtu = 0
@@ -152,22 +156,42 @@ class BtstackBackend(private val context: Context, private val hci: UsbHciManage
         if (state.startsWith("BTstack ready:", ignoreCase = true)) hostReady = true
         if (state.contains("BTstack profile initialisation failed", ignoreCase = true) ||
             state.contains("BTstack HCI power-on failed", ignoreCase = true)) hostReady = false
-        if (state.contains("stream stopped") || state.contains("disconnected")) {
+        val disconnected = state.contains("disconnected", ignoreCase = true)
+        val failed = state.contains("failed", ignoreCase = true) ||
+            state.contains("error", ignoreCase = true)
+        if (state.contains("stream stopped", ignoreCase = true) || disconnected) {
             streamReady = false
             mediaMtu = 0
+            connectionRequestPending = false
             stopAudio()
+        } else if (failed) {
+            connectionRequestPending = false
         }
-        onState(state)
+        try { onState(state) } catch (t: Throwable) {
+            onLog("BTstack state listener failed safely: ${t.javaClass.simpleName}: ${t.message}")
+        }
         // A mode change cannot be applied to an already-open AVDTP stream.
         // Wait for the ACL disconnect completion before reconnecting so BTstack
         // can negotiate a fresh SetConfiguration with the new SSC config byte.
-        if (state.contains("disconnected")) {
-            val address = pendingReconnectAddress
-            if (address != null) {
+        if (disconnected) {
+            val modeReconnectAddress = pendingReconnectAddress
+            if (modeReconnectAddress != null) {
                 pendingReconnectAddress = null
                 onLog("SSC mode changed; reconnecting to renegotiate the new AVDTP codec configuration")
-                if (nativeConnect(address) == 0) {
-                    onLog("Automatic codec-mode reconnect could not be queued; reconnect manually")
+                try {
+                    connectionRequestPending = nativeConnect(modeReconnectAddress) != 0
+                    if (!connectionRequestPending)
+                        onLog("Automatic codec-mode reconnect could not be queued; reconnect manually")
+                } catch (t: Throwable) {
+                    connectionRequestPending = false
+                    onLog("Automatic codec-mode reconnect failed safely: ${t.javaClass.simpleName}: ${t.message}")
+                }
+            } else {
+                val lostAddress = lastConnectedAddress
+                if (lostAddress != null) {
+                    try { onUnexpectedDisconnect?.invoke(lostAddress) } catch (t: Throwable) {
+                        onLog("Unexpected-disconnect listener failed safely: ${t.javaClass.simpleName}: ${t.message}")
+                    }
                 }
             }
         }
@@ -175,6 +199,7 @@ class BtstackBackend(private val context: Context, private val hci: UsbHciManage
     @Suppress("unused") fun onNativeStreamStarted(mtu: Int) {
         mediaMtu = mtu
         streamReady = true
+        connectionRequestPending = false
         hci.rawTraceEnabled = false
         onLog("BTstack A2DP media transport ready; MTU=$mtu")
         onState("SSC stream started; media MTU=$mtu")
@@ -498,21 +523,37 @@ class BtstackBackend(private val context: Context, private val hci: UsbHciManage
     fun startInquiry(durationUnits: Int = 4): Boolean =
         running && nativeStartInquiry(durationUnits.coerceIn(2, 20)) != 0
     fun stopInquiry() { if (running) nativeStopInquiry() }
-    fun connect(address: String): Boolean {
-        if (!running) return false
+    @Synchronized fun connect(address: String): Boolean {
+        if (!running || address.isBlank()) return false
+        if (streamReady) return true
+        if (connectionRequestPending) {
+            onLog("Reconnect request ignored: a Bluetooth connection attempt is already in progress")
+            return true
+        }
         lastConnectedAddress = address
         pendingReconnectAddress = null
         hci.rawTraceEnabled = true
-        return nativeConnect(address) != 0
+        return try {
+            connectionRequestPending = nativeConnect(address) != 0
+            if (!connectionRequestPending) onLog("BTstack rejected connection request for $address")
+            connectionRequestPending
+        } catch (t: Throwable) {
+            connectionRequestPending = false
+            onLog("BTstack connection request failed safely: ${t.javaClass.simpleName}: ${t.message}")
+            false
+        }
     }
-    fun disconnect() {
+    @Synchronized fun disconnect() {
         pendingReconnectAddress = null
         lastConnectedAddress = null
+        connectionRequestPending = false
         streamReady = false
         mediaMtu = 0
         stopAudio()
         hci.rawTraceEnabled = false
-        if (running) nativeDisconnect()
+        if (running) try { nativeDisconnect() } catch (t: Throwable) {
+            onLog("BTstack disconnect failed safely: ${t.javaClass.simpleName}: ${t.message}")
+        }
     }
     private external fun nativeStart(storageDirectory: String): Int
     private external fun nativeOnPacket(packetType: Int, data: ByteArray)
