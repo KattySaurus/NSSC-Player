@@ -83,6 +83,7 @@ class SystemAudioCaptureService : Service() {
 
         @Volatile var activeSource: SystemAudioPcmSource? = null
             private set
+        @Volatile private var captureActive = false
 
         fun start(context: Context, resultCode: Int, resultData: Intent) {
             val intent = Intent(context, SystemAudioCaptureService::class.java).apply {
@@ -97,7 +98,7 @@ class SystemAudioCaptureService : Service() {
             context.startService(Intent(context, SystemAudioCaptureService::class.java).setAction(ACTION_STOP))
         }
 
-        fun isCapturing(): Boolean = activeSource != null
+        fun isCapturing(): Boolean = captureActive
     }
 
     private var projection: MediaProjection? = null
@@ -114,6 +115,7 @@ class SystemAudioCaptureService : Service() {
             return START_NOT_STICKY
         }
         createNotificationChannel()
+        captureActive = true
         if (Build.VERSION.SDK_INT >= 29) {
             startForeground(NOTIFICATION_ID, buildNotification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
         } else {
@@ -282,6 +284,7 @@ class SystemAudioCaptureService : Service() {
         source?.clear()
         source = null
         activeSource = null
+        captureActive = false
         try { projection?.stop() } catch (_: Exception) {}
         projection = null
         val app = application as SscApp
