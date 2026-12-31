@@ -72,7 +72,7 @@ class PlaybackQueueTest {
         queue.start(tracks, 0, ShuffleScope.OFF)
         queue.enqueue(tracks[3])
         queue.enqueue(tracks[5])
-        assertEquals(listOf("a2", "a3", "b1", "b2", "c1", "nested1", "sibling", "b1", "c1"),
+        assertEquals(listOf("b1", "c1", "a2", "a3", "b2", "nested1", "sibling"),
             queue.upcomingSnapshot().map { it.id })
 
         val first = queue.start(tracks, 0, ShuffleScope.LIBRARY, Random(91))
@@ -155,7 +155,7 @@ class PlaybackQueueTest {
         val queue = queue()
         queue.start(tracks, 1, ShuffleScope.OFF)
         queue.enqueue(tracks[5])
-        assertEquals(listOf("c1", "a3", "b1", "b2", "c1", "nested1", "sibling"),
+        assertEquals(listOf("c1", "a3", "b1", "b2", "nested1", "sibling"),
             queue.upcomingSnapshot().map { it.id })
         assertEquals(listOf("c1"), queue.manualUpcomingSnapshot().map { it.id })
     }
