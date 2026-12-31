@@ -169,7 +169,7 @@ class SscApp : Application() {
                     normalized.contains("failed") || normalized.contains("error") -> {
                         schedulePlaybackReconnectRetry("BTstack reported $state", 1500L)
                         "Connection needs attention · $state"
-                    }"
+                    }
                     normalized.contains("connected") || normalized.contains("avdtp") ||
                         normalized.contains("signalling") ->
                         "Bluetooth link established · negotiating A2DP and SSC"
