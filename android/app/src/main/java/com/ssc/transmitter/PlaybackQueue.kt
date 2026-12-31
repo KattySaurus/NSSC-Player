@@ -59,13 +59,14 @@ class PlaybackQueue<T>(
             ShuffleScope.OFF -> {
                 items.addAll(eligible)
                 cursor = items.indexOfFirst { keyOf(it) == keyOf(selected) }
-                queued.filterNot { keyOf(it) == keyOf(selected) }.forEach { track ->
+                val queuedForLater = queued.filterNot { keyOf(it) == keyOf(selected) }
+                manualQueue.addAll(queuedForLater)
+                queuedForLater.mapNotNull { track ->
                     val index = items.indexOfFirst { keyOf(it) == keyOf(track) }
-                    manualQueue.add(track)
-                    if (index > cursor) {
-                        manualOriginalPositions[keyOf(track)] = index
-                        items.removeAt(index)
-                    }
+                    if (index > cursor) track to index else null
+                }.sortedByDescending { it.second }.forEach { (track, index) ->
+                    manualOriginalPositions[keyOf(track)] = index
+                    items.removeAt(index)
                 }
             }
             ShuffleScope.LIBRARY -> {
