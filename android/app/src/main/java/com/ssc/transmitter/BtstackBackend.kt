@@ -168,6 +168,7 @@ class BtstackBackend(private val context: Context, private val hci: UsbHciManage
             stopAudio()
         } else if (failed) {
             connectionRequestPending = false
+            connectionRequestStartedAtMs = 0L
         }
         try { onState(state) } catch (t: Throwable) {
             onLog("BTstack state listener failed safely: ${t.javaClass.simpleName}: ${t.message}")
@@ -182,10 +183,12 @@ class BtstackBackend(private val context: Context, private val hci: UsbHciManage
                 onLog("SSC mode changed; reconnecting to renegotiate the new AVDTP codec configuration")
                 try {
                     connectionRequestPending = nativeConnect(modeReconnectAddress) != 0
+                    connectionRequestStartedAtMs = if (connectionRequestPending) System.currentTimeMillis() else 0L
                     if (!connectionRequestPending)
                         onLog("Automatic codec-mode reconnect could not be queued; reconnect manually")
                 } catch (t: Throwable) {
                     connectionRequestPending = false
+                    connectionRequestStartedAtMs = 0L
                     onLog("Automatic codec-mode reconnect failed safely: ${t.javaClass.simpleName}: ${t.message}")
                 }
             } else {
