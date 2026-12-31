@@ -524,9 +524,9 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun preloadPlayerArtwork(current: Track) {
-        if (!current.largeArtLoaded || current.largeArt == null) loadArtwork(current)
+        if (!current.largeArtLoaded) loadArtwork(current)
         val next = playbackQueue.upcomingSnapshot().firstOrNull() ?: return
-        if (!next.largeArtLoaded || next.largeArt == null) loadArtwork(next)
+        if (!next.largeArtLoaded) loadArtwork(next)
     }
 
     private fun loadVisibleTrackArtwork() {
