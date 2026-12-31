@@ -132,6 +132,14 @@ class PlaybackService : Service() {
             service.forwardAvrcpOperation(operation)
         }
 
+        fun closeIfIdle(context: Context) {
+            val app = context.applicationContext as SscApp
+            if (app.player.isPlaying || SystemAudioCaptureService.isCapturing()) return
+            app.logBus.log("App task finished while idle; stopping playback service and releasing USB Bluetooth host")
+            app.shutdownBluetoothForIdleClose()
+            context.stopService(Intent(context, PlaybackService::class.java))
+        }
+
         fun setSleepTimer(context: Context, minutes: Int) {
             context.startService(Intent(context, PlaybackService::class.java).apply {
                 action = ACTION_SET_SLEEP_TIMER
@@ -673,7 +681,15 @@ class PlaybackService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        // Do not stop: playback is intentionally independent of the UI task.
+        val app = application as SscApp
+        if (!app.player.isPlaying && !SystemAudioCaptureService.isCapturing()) {
+            app.logBus.log("Task removed while idle; shutting down NSSC services and releasing USB HCI")
+            app.shutdownBluetoothForIdleClose()
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+        } else {
+            app.logBus.log("Task removed while audio is active; playback service remains running")
+        }
         super.onTaskRemoved(rootIntent)
     }
 

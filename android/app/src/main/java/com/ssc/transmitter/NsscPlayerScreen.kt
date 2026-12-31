@@ -63,7 +63,6 @@ data class PlayerUiState(
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
     val volumePercent: Int = 100,
-    val replayGainEnabled: Boolean = true,
     val sourceSpecs: String = "",
     val libraryName: String = "No music folder selected",
     val scanning: Boolean = false,
@@ -113,7 +112,6 @@ fun NsscPlayerScreen(
     onNext: () -> Unit,
     onSeek: (Long) -> Unit,
     onVolume: (Int) -> Unit,
-    onReplayGainChange: (Boolean) -> Unit,
     onPickFolder: () -> Unit,
     onRescan: () -> Unit,
     onImportPlaylist: () -> Unit,
@@ -168,7 +166,7 @@ fun NsscPlayerScreen(
             TopBar(onEqualizer, onSettings, onSleepTimer)
             when (state.tab) {
                 PlayerTab.NOW_PLAYING -> NowPlayingScreen(
-                    state, onPlayPause, onPrevious, onNext, onSeek, onVolume, onReplayGainChange,
+                    state, onPlayPause, onPrevious, onNext, onSeek, onVolume,
                     onTabChange, onRemoveQueuedTrack, onMoveQueuedTrack
                 )
                 PlayerTab.LIBRARY -> LibraryScreen(
@@ -270,7 +268,6 @@ private fun NowPlayingScreen(
     onNext: () -> Unit,
     onSeek: (Long) -> Unit,
     onVolume: (Int) -> Unit,
-    onReplayGainChange: (Boolean) -> Unit,
     onTabChange: (PlayerTab) -> Unit,
     onRemoveQueuedTrack: (Int) -> Unit,
     onMoveQueuedTrack: (Int, Int) -> Unit
@@ -287,6 +284,8 @@ private fun NowPlayingScreen(
     var queueDragDistance by remember { mutableFloatStateOf(0f) }
     val queueRowHeightPx = with(LocalDensity.current) { 72.dp.toPx() }
     LaunchedEffect(track?.uri, track?.largeArtLoaded, track?.largeArt) {
+        // Clear the previous track's cover while the selected track's artwork is loading.
+        if (track?.largeArtLoaded != true) displayedArtwork = null
         if (track?.largeArtLoaded == true) {
             displayedArtwork = track.largeArt
             if (pendingSwipeDirection != 0) {
@@ -463,16 +462,13 @@ private fun NowPlayingScreen(
                 activeTrackColor = NsscAccent
             )
         )
-        Row(
-            Modifier.fillMaxWidth().padding(top = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text("REPLAYGAIN", color = NsscMuted, fontSize = 10.sp,
-                fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp,
-                modifier = Modifier.weight(1f))
-            Switch(checked = state.replayGainEnabled, onCheckedChange = onReplayGainChange)
-        }
-        
+        Text(
+            "Galaxy Buds4 Pro have their own independent volume. Adjust the earbuds' volume as well as Player Volume.",
+            modifier = Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 8.dp),
+            color = NsscMuted, fontSize = 11.sp, lineHeight = 15.sp
+        )
+
+
         if (queueDialogOpen) {
             AlertDialog(
                 onDismissRequest = { queueDialogOpen = false },

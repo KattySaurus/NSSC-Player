@@ -195,6 +195,15 @@ static void java_remote_command(uint8_t operation_id, uint8_t pressed) {
     if (attached) (*g_vm)->DetachCurrentThread(g_vm);
 }
 
+static void avrcp_event_handler(uint8_t packet_type, uint16_t channel, uint8_t *packet, uint16_t size) {
+    if (packet_type != HCI_EVENT_PACKET || size < 3 || packet[0] != HCI_EVENT_AVRCP_META) return;
+    const uint8_t subevent = hci_event_avrcp_meta_get_subevent_code(packet);
+    char line[112];
+    snprintf(line, sizeof(line), "AVRCP control-channel event: subevent=0x%02X cid=0x%04X size=%u",
+             subevent, channel, size);
+    nssc_log(line);
+}
+
 static void avrcp_target_event_handler(uint8_t packet_type, uint16_t channel, uint8_t *packet, uint16_t size) {
     if (packet_type != HCI_EVENT_PACKET || size < 3 || packet[0] != HCI_EVENT_AVRCP_META) return;
     const uint8_t subevent = hci_event_avrcp_meta_get_subevent_code(packet);
@@ -351,6 +360,10 @@ static void a2dp_source_init_nssc(void) {
     a2dp_source_init();
     a2dp_source_register_packet_handler(&a2dp_event_handler);
 
+    // BTstack requires the AVRCP base service as well as the Target role.
+    // Registering only the Target left the control channel without its base handler.
+    avrcp_init();
+    avrcp_register_packet_handler(&avrcp_event_handler);
     // Keep only the AVRCP Target role for incoming earbud media-button commands.
     // Do not initiate an AVRCP Controller connection or negotiate absolute volume.
     avrcp_target_init();

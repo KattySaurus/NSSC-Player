@@ -119,6 +119,7 @@ class SscApp : Application() {
     private val bluetoothRecoveryHandler = Handler(Looper.getMainLooper())
     @Volatile private var playbackRecoveryAddress: String? = null
     private var playbackRecoveryAttempts = 0
+    private var playbackRecoveryRestarted = false
     private var playbackRecoveryGeneration = 0
     private var playbackRecoveryTask: Runnable? = null
     @Volatile var btstackStatus: String = "Not enabled"
@@ -207,6 +208,7 @@ class SscApp : Application() {
             if (playbackRecoveryAddress != null) return@post
             playbackRecoveryAddress = address
             playbackRecoveryAttempts = 0
+            playbackRecoveryRestarted = false
             logBus.log("Unexpected Bluetooth disconnect during active playback; bounded recovery started for $address")
             schedulePlaybackReconnectRetry("unexpected disconnect", 1200L)
         }
@@ -230,6 +232,24 @@ class SscApp : Application() {
                 }
                 if (!btstack.running || !hci.isOpen) {
                     cancelPlaybackReconnect("Bluetooth host or USB adapter unavailable", disconnect = false)
+                    return@Runnable
+                }
+                // A dropped peer can leave native profile state wedged. Restart the
+                // host once per active-playback recovery episode while keeping USB open.
+                if (!playbackRecoveryRestarted) {
+                    playbackRecoveryRestarted = true
+                    try {
+                        logBus.log("Restarting BTstack after unexpected active-playback disconnect")
+                        if (!btstack.restart()) throw IllegalStateException("BTstack restart was rejected")
+                        schedulePlaybackReconnectRetry("BTstack restart settling", 1800L)
+                    } catch (t: Throwable) {
+                        logBus.log("BTstack recovery restart failed safely: ${t.javaClass.simpleName}: ${t.message}")
+                        schedulePlaybackReconnectRetry("BTstack restart failed", 2500L)
+                    }
+                    return@Runnable
+                }
+                if (!btstack.hostReady) {
+                    schedulePlaybackReconnectRetry("waiting for BTstack host readiness", 1000L)
                     return@Runnable
                 }
                 if (playbackRecoveryAttempts >= 3) {
@@ -282,9 +302,38 @@ class SscApp : Application() {
             playbackRecoveryTask = null
             playbackRecoveryAddress = null
             playbackRecoveryAttempts = 0
+            playbackRecoveryRestarted = false
             if (hadRecovery) {
                 logBus.log("Automatic Bluetooth recovery cancelled: $reason")
                 if (disconnect && btstack.running) btstack.disconnect()
+            }
+        }
+    }
+
+    /** Release USB Bluetooth only when the app task is actually closed while idle. */
+    fun shutdownBluetoothForIdleClose() {
+        bluetoothRecoveryHandler.post {
+            if (player.isPlaying || SystemAudioCaptureService.isCapturing()) {
+                logBus.log("Idle-close Bluetooth shutdown suppressed because audio is active")
+                return@post
+            }
+            playbackRecoveryGeneration++
+            playbackRecoveryTask?.let { bluetoothRecoveryHandler.removeCallbacks(it) }
+            playbackRecoveryTask = null
+            playbackRecoveryAddress = null
+            playbackRecoveryAttempts = 0
+            playbackRecoveryRestarted = false
+            try {
+                if (btstackActive) {
+                    btstack.stop()
+                    btstackActive = false
+                    btstackStatus = "Stopped while app task is closed"
+                }
+            } catch (t: Throwable) {
+                logBus.log("BTstack idle shutdown failed safely: ${t.javaClass.simpleName}: ${t.message}")
+            }
+            try { hci.close() } catch (t: Throwable) {
+                logBus.log("USB HCI idle shutdown failed safely: ${t.javaClass.simpleName}: ${t.message}")
             }
         }
     }

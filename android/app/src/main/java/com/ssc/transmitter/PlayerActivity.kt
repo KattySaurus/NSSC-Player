@@ -139,7 +139,6 @@ class PlayerActivity : AppCompatActivity() {
                     onNext = ::nextTrack,
                     onSeek = ::seekTo,
                     onVolume = ::setVolume,
-                    onReplayGainChange = ::setReplayGainEnabled,
                     onPickFolder = { folderPicker.launch(null) },
                     onRescan = { libraryUri?.let(::scanLibrary) },
                     onImportPlaylist = { importPlaylistPicker.launch(arrayOf("audio/x-mpegurl", "audio/mpegurl", "audio/x-m3u", "text/plain")) },
@@ -220,6 +219,10 @@ class PlayerActivity : AppCompatActivity() {
     override fun onDestroy() {
         persistPlaybackSession()
         handler.removeCallbacks(progressTask)
+        // onStop also runs when minimised; only finish the engine when this task is closing idle.
+        if (isFinishing && !player.isPlaying && !SystemAudioCaptureService.isCapturing()) {
+            PlaybackService.closeIfIdle(this)
+        }
         super.onDestroy()
     }
 
@@ -239,7 +242,6 @@ class PlayerActivity : AppCompatActivity() {
             positionMs = if (player.isPlaying) player.positionMs else pausedPositionMs,
             durationMs = currentTrack?.durationMs ?: 0L,
             volumePercent = volumePercent,
-            replayGainEnabled = replayGainEnabled,
             sourceSpecs = sourceSpecs,
             libraryName = libraryUri?.lastPathSegment?.substringAfterLast(':') ?: "No music folder selected",
             scanning = ui.value.scanning,
@@ -621,19 +623,6 @@ class PlayerActivity : AppCompatActivity() {
         volumePercent = value.coerceIn(0, 100)
         player.volumePercent = volumePercent
         prefs.edit().putInt("volumePercent", volumePercent).apply()
-        refreshUi()
-    }
-
-    private fun setReplayGainEnabled(enabled: Boolean) {
-        replayGainEnabled = enabled
-        app.replayGainEnabled = enabled
-        prefs.edit().putBoolean("replayGainEnabled", enabled).apply()
-        player.replayGainDb = if (enabled) currentTrack?.replayGainDb ?: 0f else 0f
-        sourceSpecs = sourceSpecs.substringBefore(" · ReplayGain")
-        if (enabled) currentTrack?.replayGainDb?.let {
-            sourceSpecs += " · ReplayGain " + "%.1f dB".format(it)
-        }
-        app.logBus.log("ReplayGain " + if (enabled) "enabled" else "disabled")
         refreshUi()
     }
 

@@ -107,6 +107,12 @@ class BtstackBackend(private val context: Context, private val hci: UsbHciManage
         }
     }
 
+    @Synchronized fun restart(): Boolean {
+        onLog("Restarting BTstack host to clear stale profile/connection state")
+        stop()
+        return start()
+    }
+
     @Synchronized fun stop() {
         if (!running) return
         pendingReconnectAddress = null

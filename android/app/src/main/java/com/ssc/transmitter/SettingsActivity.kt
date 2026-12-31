@@ -338,6 +338,58 @@ class SettingsActivity : AppCompatActivity() {
             }
         })
         settingsParent.addView(appearancePanel, statusIndex + 1)
+
+        val replayGainPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(getColor(R.color.surface))
+                cornerRadius = dp(16).toFloat()
+                setStroke(dp(1), getColor(R.color.outline))
+            }
+        }
+        replayGainPanel.addView(TextView(this).apply {
+            text = "AUDIO PROCESSING"
+            textSize = 11f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTextColor(getColor(R.color.brand_variant))
+        })
+        replayGainPanel.addView(TextView(this).apply {
+            text = "ReplayGain adjusts track loudness using embedded ReplayGain tags. It does not change the SSC codec output."
+            textSize = 13f
+            setTextColor(getColor(R.color.text_secondary))
+            setPadding(0, dp(5), 0, dp(8))
+        })
+        val replayGainRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+        }
+        replayGainRow.addView(TextView(this).apply {
+            text = "Enable ReplayGain"
+            textSize = 14f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTextColor(getColor(R.color.text_primary))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        val replayGainSwitch = SwitchCompat(this).apply {
+            isChecked = prefs.getBoolean("replayGainEnabled", true)
+        }
+        replayGainRow.addView(replayGainSwitch)
+        replayGainPanel.addView(replayGainRow)
+        replayGainSwitch.setOnCheckedChangeListener { _, enabled ->
+            prefs.edit().putBoolean("replayGainEnabled", enabled).apply()
+            app.replayGainEnabled = enabled
+            val track = app.currentTrack
+            app.player.replayGainDb = if (enabled) track?.replayGainDb ?: 0f else 0f
+            app.sourceSpecs = app.sourceSpecs.substringBefore(" · ReplayGain")
+            if (enabled) track?.replayGainDb?.let {
+                app.sourceSpecs += " · ReplayGain " + "%.1f dB".format(it)
+            }
+            app.logBus.log("ReplayGain " + if (enabled) "enabled" else "disabled")
+            app.notifyPlaybackStateChanged()
+        }
+        settingsParent.addView(replayGainPanel, statusIndex + 2)
+
         val systemAudioPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(14), dp(12), dp(14), dp(12))
