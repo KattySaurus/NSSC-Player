@@ -544,6 +544,7 @@ class PlaybackService : Service() {
 
     private fun pausePlayback(reason: String, positionOverrideMs: Long? = null) {
         val app = application as SscApp
+        app.cancelPlaybackReconnect("playback paused: $reason", disconnect = true)
         val player = app.player
         if (player.isPlaying) app.pausedPositionMs = player.positionMs
         else if (positionOverrideMs != null) app.pausedPositionMs = positionOverrideMs
