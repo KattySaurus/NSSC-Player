@@ -361,7 +361,7 @@ class SettingsActivity : AppCompatActivity() {
             text = "EXPERIMENTAL"
             textSize = 10f
             setTypeface(typeface, android.graphics.Typeface.BOLD)
-            setTextColor(getColor(R.color.warning))
+            setTextColor(getColor(R.color.section))
             setPadding(dp(9), dp(5), dp(9), dp(5))
             background = android.graphics.drawable.GradientDrawable().apply {
                 setColor(getColor(R.color.surface_raised))
@@ -856,10 +856,8 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun disableSystemWideSsc() {
-        if (SystemAudioCaptureService.isCapturing()) {
-            SystemAudioCaptureService.stop(this)
-            app.logBus.log("Experimental system-wide SSC disabled by user")
-        }
+        SystemAudioCaptureService.stop(this)
+        app.logBus.log("Experimental system-wide SSC disabled by user")
         setSystemAudioSwitchChecked(false)
     }
 
