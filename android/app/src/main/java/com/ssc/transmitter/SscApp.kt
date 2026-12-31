@@ -8,6 +8,8 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import java.io.File
 import java.io.FileOutputStream
@@ -114,6 +116,11 @@ class SscApp : Application() {
     @Volatile var btstackActive = false
         private set
     @Volatile private var savedDeviceAutoConnectAttempted = false
+    private val bluetoothRecoveryHandler = Handler(Looper.getMainLooper())
+    @Volatile private var playbackRecoveryAddress: String? = null
+    private var playbackRecoveryAttempts = 0
+    private var playbackRecoveryGeneration = 0
+    private var playbackRecoveryTask: Runnable? = null
     @Volatile var btstackStatus: String = "Not enabled"
         private set
     val btstack: BtstackBackend by lazy {
@@ -125,7 +132,7 @@ class SscApp : Application() {
             { state ->
                 btstackStatus = state
                 val normalized = state.lowercase()
-                if (!savedDeviceAutoConnectAttempted &&
+                if (!savedDeviceAutoConnectAttempted && player.isPlaying &&
                     normalized.startsWith("btstack ready:")) {
                     // One attempt per app process; never reclaim the earbuds in the background.
                     savedDeviceAutoConnectAttempted = true
@@ -153,12 +160,16 @@ class SscApp : Application() {
                 }
                 bluetoothFlowStatus = when {
                     normalized.contains("stream started") ||
-                        normalized.contains("media transport ready") ->
+                        normalized.contains("media transport ready") -> {
+                        cancelPlaybackReconnect("SSC stream restored", disconnect = false)
                         "Connected · SSC stream ready"
+                    }
                     normalized.contains("disconnected") || normalized.contains("stream stopped") ->
                         "Disconnected · scan and reconnect when ready"
-                    normalized.contains("failed") || normalized.contains("error") ->
+                    normalized.contains("failed") || normalized.contains("error") -> {
+                        schedulePlaybackReconnectRetry("BTstack reported $state", 1500L)
                         "Connection needs attention · $state"
+                    }"
                     normalized.contains("connected") || normalized.contains("avdtp") ||
                         normalized.contains("signalling") ->
                         "Bluetooth link established · negotiating A2DP and SSC"
@@ -173,12 +184,109 @@ class SscApp : Application() {
                 logBus.status("BTstack: $state")
                 logBus.log("BTstack state: $state")
             }).apply {
+                onUnexpectedDisconnect = { address -> beginPlaybackReconnect(address) }
                 // The BTstack host is application-scoped, so AVRCP commands
                 // must not depend on PlayerActivity being created or resumed.
                 onRemoteCommand = { operation, pressed ->
                     PlaybackService.handleAvrcpOperation(operation, pressed)
                 }
             }
+    }
+
+    /**
+     * Recover an unexpected BTstack peer disconnect only when NSSC media was
+     * actively playing at the instant the link dropped. Paused/stopped sessions
+     * are left alone so Android can own the earbuds without NSSC reclaiming them.
+     */
+    private fun beginPlaybackReconnect(address: String) {
+        bluetoothRecoveryHandler.post {
+            if (!player.isPlaying) {
+                logBus.log("Automatic Bluetooth recovery suppressed: media was not actively playing")
+                return@post
+            }
+            if (playbackRecoveryAddress != null) return@post
+            playbackRecoveryAddress = address
+            playbackRecoveryAttempts = 0
+            logBus.log("Unexpected Bluetooth disconnect during active playback; bounded recovery started for $address")
+            schedulePlaybackReconnectRetry("unexpected disconnect", 1200L)
+        }
+    }
+
+    private fun schedulePlaybackReconnectRetry(reason: String, delayMs: Long) {
+        bluetoothRecoveryHandler.post {
+            val address = playbackRecoveryAddress ?: return@post
+            playbackRecoveryTask?.let { bluetoothRecoveryHandler.removeCallbacks(it) }
+            val generation = playbackRecoveryGeneration
+            val task = Runnable {
+                if (generation != playbackRecoveryGeneration ||
+                    playbackRecoveryAddress != address) return@Runnable
+                if (!player.isPlaying) {
+                    cancelPlaybackReconnect("media playback stopped", disconnect = true)
+                    return@Runnable
+                }
+                if (btstack.sscReady) {
+                    cancelPlaybackReconnect("SSC stream already restored", disconnect = false)
+                    return@Runnable
+                }
+                if (!btstack.running || !hci.isOpen) {
+                    cancelPlaybackReconnect("Bluetooth host or USB adapter unavailable", disconnect = false)
+                    return@Runnable
+                }
+                if (playbackRecoveryAttempts >= 3) {
+                    logBus.log("Automatic Bluetooth recovery exhausted after 3 attempts; manual reconnect remains available")
+                    cancelPlaybackReconnect("automatic recovery exhausted", disconnect = false)
+                    bluetoothFlowStatus = "Disconnected · tap reconnect"
+                    return@Runnable
+                }
+
+                playbackRecoveryAttempts++
+                try {
+                    btstack.configureAudio(a2dp.mode, a2dp.bitrate) { a2dp.pcmSource }
+                    val accepted = btstack.connect(address)
+                    logBus.log("Active-playback reconnect attempt $playbackRecoveryAttempts/3 accepted=$accepted reason=$reason")
+                    if (!accepted) {
+                        schedulePlaybackReconnectRetry("connect request rejected", 2500L)
+                    } else {
+                        // If BTstack never reports a terminal failure, clear the
+                        // stale in-flight request before the next bounded attempt.
+                        val watchdog = Runnable {
+                            if (generation != playbackRecoveryGeneration ||
+                                playbackRecoveryAddress != address) return@Runnable
+                            if (!player.isPlaying) {
+                                cancelPlaybackReconnect("media playback stopped", disconnect = true)
+                            } else if (!btstack.sscReady) {
+                                logBus.log("Reconnect attempt timed out without an SSC stream; resetting the pending BTstack link")
+                                btstack.disconnect()
+                                schedulePlaybackReconnectRetry("connection attempt timed out", 1500L)
+                            }
+                        }
+                        playbackRecoveryTask = watchdog
+                        bluetoothRecoveryHandler.postDelayed(watchdog, 15000L)
+                    }
+                } catch (t: Throwable) {
+                    logBus.log("Active-playback reconnect exception: ${t.javaClass.simpleName}: ${t.message}")
+                    schedulePlaybackReconnectRetry("reconnect exception", 2500L)
+                }
+            }
+            playbackRecoveryTask = task
+            bluetoothRecoveryHandler.postDelayed(task, delayMs)
+        }
+    }
+
+    /** Called by PlaybackService immediately when the user pauses/stops playback. */
+    fun cancelPlaybackReconnect(reason: String, disconnect: Boolean = true) {
+        bluetoothRecoveryHandler.post {
+            val hadRecovery = playbackRecoveryAddress != null
+            playbackRecoveryGeneration++
+            playbackRecoveryTask?.let { bluetoothRecoveryHandler.removeCallbacks(it) }
+            playbackRecoveryTask = null
+            playbackRecoveryAddress = null
+            playbackRecoveryAttempts = 0
+            if (hadRecovery) {
+                logBus.log("Automatic Bluetooth recovery cancelled: $reason")
+                if (disconnect && btstack.running) btstack.disconnect()
+            }
+        }
     }
 
     /** Switch controller ownership from the legacy protocol engine to BTstack. */
