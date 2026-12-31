@@ -467,6 +467,7 @@ class PlaybackService : Service() {
     private fun playTrack(track: Track, requestedPositionMs: Long = 0L,
                           startPlayback: Boolean = true) {
         val app = application as SscApp
+        if (!startPlayback) app.cancelPlaybackReconnect("track selected while paused", disconnect = true)
         val player = app.player
         try {
             if (startPlayback) ensureForeground()
