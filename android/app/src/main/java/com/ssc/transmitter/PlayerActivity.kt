@@ -58,7 +58,6 @@ class PlayerActivity : AppCompatActivity() {
     private var replayGainEnabled = true
     private var scanGeneration = 0
     private var lastSessionPersistAtMs = 0L
-    private var lastArtworkTrackUri: Uri? = null
     private val artworkExecutor = Executors.newFixedThreadPool(4) { runnable ->
         Thread(runnable, "nssc-artwork-worker").apply { isDaemon = true }
     }
@@ -229,15 +228,10 @@ class PlayerActivity : AppCompatActivity() {
     private fun refreshUi() {
         volumePercent = prefs.getInt("volumePercent", volumePercent).coerceIn(0, 100)
         val selectedTrack = currentTrack
-        if (selectedTrack?.uri != lastArtworkTrackUri) {
-            lastArtworkTrackUri = selectedTrack?.uri
-            if (selectedTrack != null) loadArtwork(selectedTrack)
-        }
-        // Decode full-resolution artwork ahead of time for both the current
-        // track and the immediate next item in the real playback order. This
-        // avoids showing a blank placeholder on first play/skip while artwork
-        // is only being fetched after the track becomes current.
-        selectedTrack?.let { preloadPlayerArtwork(it) }
+        // Artwork belongs to the selected track, not the playback state.
+        // Keep this check unconditional so restored/paused tracks are handled
+        // just like tracks selected while audio is running.
+        selectedTrack?.let { ensurePlayerArtwork(it) }
         val status = app.logBus.lastStatus
         val ready = app.btstackActive && app.btstack.hostReady
         ui.value = ui.value.copy(
@@ -491,41 +485,34 @@ class PlayerActivity : AppCompatActivity() {
         loadArtwork(track)
     }
 
-    private fun loadArtwork(track: Track) {
-        // A previous decode can finish without finding embedded art. Retry
-        // whenever the track is selected until a real bitmap is available.
-        if (track.largeArt != null) {
-            track.largeArtLoaded = true
-            return
-        }
-        track.largeArtLoaded = false
+    private fun ensurePlayerArtwork(track: Track) {
+        if (track.largeArt != null || track.largeArtLoaded) return
         val key = "player:" + track.uri
         if (!pendingArtwork.add(key)) return
+
         artworkExecutor.execute {
             try {
                 val art = Library.loadArtwork(applicationContext, track.uri, Library.PLAYER_ART_PX)
                 track.largeArt = art
-                // This flag means the latest decode attempt completed, even
-                // when the file has no embedded cover. A null bitmap is retried
-                // the next time the track is selected.
                 track.largeArtLoaded = true
-                if (art == null) app.logBus.log("No embedded player artwork found for " + track.name)
-            } catch (t: Exception) {
+                if (art == null) {
+                    app.logBus.log("No embedded player artwork found for " + track.name)
+                }
+            } catch (t: Throwable) {
+                // A failed decode must not crash playback or leave the UI
+                // permanently waiting for artwork.
                 track.largeArtLoaded = true
-                app.logBus.log("Artwork load failed for " + track.name + ": " + t.javaClass.simpleName + ": " + t.message)
+                app.logBus.log("Artwork load failed for " + track.name + ": " +
+                    t.javaClass.simpleName + ": " + t.message)
             } finally {
                 pendingArtwork.remove(key)
                 runOnUiThread {
+                    // Refresh only if this track is still selected. This also
+                    // updates Compose while paused; no playback tick is needed.
                     if (currentTrack?.uri == track.uri) refreshUi()
                 }
             }
         }
-    }
-
-    private fun preloadPlayerArtwork(current: Track) {
-        if (!current.largeArtLoaded) loadArtwork(current)
-        val next = playbackQueue.upcomingSnapshot().firstOrNull() ?: return
-        if (!next.largeArtLoaded) loadArtwork(next)
     }
 
     private fun loadVisibleTrackArtwork() {
