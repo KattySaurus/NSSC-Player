@@ -153,8 +153,8 @@ class PeqActivity : AppCompatActivity() {
         val nameInput = EditText(this).apply {
             setSingleLine(true)
             hint = "Preset name"
-            setTextColor(text)
-            setHintTextColor(muted)
+            setTextColor(this@PeqActivity.text)
+            setHintTextColor(this@PeqActivity.muted)
             setText(existing?.name ?: "")
         }
         root.addView(nameInput, LinearLayout.LayoutParams(-1, dp(48)))
