@@ -299,8 +299,8 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun connectBluetooth(address: String) {
-        if (!app.btstackActive || !app.btstack.hostReady) {
-            app.bluetoothFlowStatus = "BTstack is not ready yet"
+        if (!app.btstackActive || !app.hci.isOpen) {
+            app.bluetoothFlowStatus = "BTstack or USB adapter is unavailable"
             refreshUi()
             return
         }
@@ -310,8 +310,7 @@ class PlayerActivity : AppCompatActivity() {
                 app.bluetoothScanActive = false
             }
             app.logBus.log("Player UI connect requested: $address")
-            app.btstack.configureAudio(a2dp.mode, a2dp.bitrate) { a2dp.pcmSource }
-            val queued = app.btstack.connect(address)
+            val queued = app.reconnectBtstack(address)
             if (queued) {
                 val deviceName = app.btstackFound.firstOrNull { it.address == address }?.name
                 prefs.edit()
