@@ -45,6 +45,11 @@
             android:exported="false" />
 
         <activity
+            android:name=".SystemModeActivity"
+            android:exported="false"
+            android:parentActivityName=".PlayerActivity" />
+
+        <activity
             android:name=".PlayerActivity"
             android:exported="true">
             <intent-filter>
