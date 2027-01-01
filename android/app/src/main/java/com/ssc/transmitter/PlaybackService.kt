@@ -482,6 +482,10 @@ class PlaybackService : Service() {
             val format = player.inspect(track.uri)
             val mode = app.a2dp.mode
             player.close()
+            // Detach the closed decoder from the live SSC encoder while paused.
+            // The encoder then idles on a null source instead of polling a stale
+            // FilePlayer instance across background/resume transitions.
+            app.a2dp.pcmSource = null
             app.currentTrack = track
             app.playbackPaused = !startPlayback
             app.pausedPositionMs = requestedPositionMs.coerceAtLeast(0L)
@@ -558,6 +562,8 @@ class PlaybackService : Service() {
         if (player.isPlaying) app.pausedPositionMs = player.positionMs
         else if (positionOverrideMs != null) app.pausedPositionMs = positionOverrideMs
         player.close()
+        // Do not leave the BTstack encoder polling a decoder that has been closed.
+        app.a2dp.pcmSource = null
         app.playbackPaused = true
         persistPlaybackSession(app.pausedPositionMs)
         playing = false
