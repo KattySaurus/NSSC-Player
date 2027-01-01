@@ -1,6 +1,11 @@
 package com.ssc.transmitter
 
+import android.Manifest
+import android.app.Activity
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.media.projection.MediaProjectionManager
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -13,6 +18,9 @@ import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.widget.SwitchCompat
+import androidx.core.content.ContextCompat
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbManager
 
@@ -35,6 +43,7 @@ class SettingsActivity : AppCompatActivity() {
         override fun run() {
             updateStatusCard()
             refreshBtstackScanResults()
+            refreshSystemAudioSwitch()
             statusHandler.postDelayed(this, 1000)
         }
     }
@@ -45,6 +54,8 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var bitrateSpinner: Spinner
     private lateinit var abrCheck: android.widget.CheckBox
     private lateinit var cfgLabel: TextView
+    private lateinit var systemAudioSwitch: SwitchCompat
+    private var updatingSystemAudioSwitch = false
     private lateinit var scanButton: Button
     private lateinit var connectButton: Button
     private lateinit var pairingHint: TextView
@@ -52,6 +63,35 @@ class SettingsActivity : AppCompatActivity() {
     private var connectPending = false
     private var scanInProgress = false
     private val scanTimeout = Runnable { finishScanUi("Scan timed out. Select any devices found or try again.") }
+
+    private val systemAudioPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) requestSystemAudioProjection()
+            else {
+                setSystemAudioSwitchChecked(false)
+                Toast.makeText(this, "Android audio permission is required for playback capture.", Toast.LENGTH_LONG).show()
+            }
+        }
+
+    private val systemAudioProjectionLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            val data = result.data
+            if (result.resultCode == Activity.RESULT_OK && data != null) {
+                if (app.player.isPlaying) PlaybackService.sendCommand(this, "pause")
+                try {
+                    SystemAudioCaptureService.start(this, result.resultCode, data)
+                    app.logBus.log("Experimental system-wide SSC capture requested")
+                    statusHandler.postDelayed({ refreshSystemAudioSwitch() }, 500)
+                } catch (t: Throwable) {
+                    setSystemAudioSwitchChecked(false)
+                    app.logBus.log("Could not start experimental system audio capture: " + t.javaClass.simpleName + ": " + t.message)
+                    Toast.makeText(this, "System-wide SSC could not start. Check diagnostics.", Toast.LENGTH_LONG).show()
+                }
+            } else {
+                setSystemAudioSwitchChecked(false)
+                Toast.makeText(this, "System audio capture permission was not granted.", Toast.LENGTH_LONG).show()
+            }
+        }
 
     private val devices = mutableListOf<UsbDevice>()
     private val scanResults = mutableListOf<A2dpSource.DiscoveredDevice>()
@@ -298,6 +338,58 @@ class SettingsActivity : AppCompatActivity() {
             }
         })
         settingsParent.addView(appearancePanel, statusIndex + 1)
+
+        val replayGainPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(getColor(R.color.surface))
+                cornerRadius = dp(16).toFloat()
+                setStroke(dp(1), getColor(R.color.outline))
+            }
+        }
+        replayGainPanel.addView(TextView(this).apply {
+            text = "AUDIO PROCESSING"
+            textSize = 11f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTextColor(getColor(R.color.brand_variant))
+        })
+        replayGainPanel.addView(TextView(this).apply {
+            text = "ReplayGain adjusts track loudness using embedded ReplayGain tags. It does not change the SSC codec output."
+            textSize = 13f
+            setTextColor(getColor(R.color.text_secondary))
+            setPadding(0, dp(5), 0, dp(8))
+        })
+        val replayGainRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+        }
+        replayGainRow.addView(TextView(this).apply {
+            text = "Enable ReplayGain"
+            textSize = 14f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setTextColor(getColor(R.color.text_primary))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        val replayGainSwitch = SwitchCompat(this).apply {
+            isChecked = prefs.getBoolean("replayGainEnabled", true)
+        }
+        replayGainRow.addView(replayGainSwitch)
+        replayGainPanel.addView(replayGainRow)
+        replayGainSwitch.setOnCheckedChangeListener { _, enabled ->
+            prefs.edit().putBoolean("replayGainEnabled", enabled).apply()
+            app.replayGainEnabled = enabled
+            val track = app.currentTrack
+            app.player.replayGainDb = if (enabled) track?.replayGainDb ?: 0f else 0f
+            app.sourceSpecs = app.sourceSpecs.substringBefore(" · ReplayGain")
+            if (enabled) track?.replayGainDb?.let {
+                app.sourceSpecs += " · ReplayGain " + "%.1f dB".format(it)
+            }
+            app.logBus.log("ReplayGain " + if (enabled) "enabled" else "disabled")
+            app.notifyPlaybackStateChanged()
+        }
+        settingsParent.addView(replayGainPanel, statusIndex + 2)
+
         deviceList = findViewById(R.id.setDeviceList)
         scanList = findViewById(R.id.setScanList)
         // Headphone discovery and pairing live in the dedicated Bluetooth tab.
@@ -602,8 +694,7 @@ class SettingsActivity : AppCompatActivity() {
         connectButton.text = "Connecting…"
         pairingHint.text = "Connecting to $addr. Keep the earbuds awake and nearby."
         val accepted = if (app.btstackActive) {
-            app.btstack.configureAudio(a2dp.mode, a2dp.bitrate) { a2dp.pcmSource }
-            app.btstack.connect(addr)
+            app.reconnectBtstack(addr)
         } else a2dp.connect(addr)
         if (!accepted) {
             connectPending = false
@@ -624,6 +715,10 @@ class SettingsActivity : AppCompatActivity() {
     // ------------------------------------------------------------------ codec
 
     private fun applyCodecSelection(idx: Int, persist: Boolean = true) {
+        if (SystemAudioCaptureService.isCapturing()) {
+            Toast.makeText(this, "Stop system-wide SSC before changing codec mode.", Toast.LENGTH_LONG).show()
+            return
+        }
         val mode = codecModes[idx]
         if (app.player.isPlaying || app.player.hasPendingPcm) {
             Toast.makeText(this, "Stop playback before changing the SSC output mode", Toast.LENGTH_LONG).show()
@@ -703,6 +798,54 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
+    private fun setSystemAudioSwitchChecked(checked: Boolean) {
+        if (!::systemAudioSwitch.isInitialized) return
+        updatingSystemAudioSwitch = true
+        systemAudioSwitch.isChecked = checked
+        updatingSystemAudioSwitch = false
+    }
+
+    private fun refreshSystemAudioSwitch() {
+        if (!::systemAudioSwitch.isInitialized) return
+        val capturing = SystemAudioCaptureService.isCapturing()
+        if (systemAudioSwitch.isChecked != capturing) setSystemAudioSwitchChecked(capturing)
+    }
+
+    private fun enableSystemWideSsc() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            setSystemAudioSwitchChecked(false)
+            Toast.makeText(this, "System playback capture requires Android 10 or newer.", Toast.LENGTH_LONG).show()
+            return
+        }
+        if (!app.hci.isOpen || !app.btstackActive || !app.btstack.sscReady) {
+            setSystemAudioSwitchChecked(false)
+            Toast.makeText(this, "Connect the USB adapter and SSC headphones before enabling system-wide SSC.", Toast.LENGTH_LONG).show()
+            return
+        }
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            systemAudioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        } else {
+            requestSystemAudioProjection()
+        }
+    }
+
+    private fun requestSystemAudioProjection() {
+        try {
+            val manager = getSystemService(MediaProjectionManager::class.java)
+            systemAudioProjectionLauncher.launch(manager.createScreenCaptureIntent())
+        } catch (t: Throwable) {
+            setSystemAudioSwitchChecked(false)
+            app.logBus.log("System audio permission flow failed: " + t.javaClass.simpleName + ": " + t.message)
+            Toast.makeText(this, "Android could not start the system audio permission flow.", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun disableSystemWideSsc() {
+        SystemAudioCaptureService.stop(this)
+        app.logBus.log("Experimental system-wide SSC disabled by user")
+        setSystemAudioSwitchChecked(false)
+    }
+
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     private fun updateBitrateSpinner(m: A2dpSource.Mode) {
@@ -716,6 +859,11 @@ class SettingsActivity : AppCompatActivity() {
         bitrateSpinner.onItemSelectedListener =
             object : android.widget.AdapterView.OnItemSelectedListener {
                 override fun onItemSelected(p: android.widget.AdapterView<*>?, v: android.view.View?, pos: Int, id: Long) {
+                    if (SystemAudioCaptureService.isCapturing()) {
+                        Toast.makeText(this@SettingsActivity, "Stop system-wide SSC before changing bitrate.", Toast.LENGTH_LONG).show()
+                        updateBitrateSpinner(m)
+                        return
+                    }
                     if (pos !in m.bitrates.indices) return
                     a2dp.bitrate = m.bitrates[pos]
                     showCfg(m)

@@ -132,6 +132,14 @@ class PlaybackService : Service() {
             service.forwardAvrcpOperation(operation)
         }
 
+        fun closeIfIdle(context: Context) {
+            val app = context.applicationContext as SscApp
+            if (app.player.isPlaying || SystemAudioCaptureService.isCapturing()) return
+            app.logBus.log("App task finished while idle; stopping playback service and releasing USB Bluetooth host")
+            app.shutdownBluetoothForIdleClose()
+            context.stopService(Intent(context, PlaybackService::class.java))
+        }
+
         fun setSleepTimer(context: Context, minutes: Int) {
             context.startService(Intent(context, PlaybackService::class.java).apply {
                 action = ACTION_SET_SLEEP_TIMER
@@ -474,6 +482,10 @@ class PlaybackService : Service() {
             val format = player.inspect(track.uri)
             val mode = app.a2dp.mode
             player.close()
+            // Detach the closed decoder from the live SSC encoder while paused.
+            // The encoder then idles on a null source instead of polling a stale
+            // FilePlayer instance across background/resume transitions.
+            app.a2dp.pcmSource = null
             app.currentTrack = track
             app.playbackPaused = !startPlayback
             app.pausedPositionMs = requestedPositionMs.coerceAtLeast(0L)
@@ -550,6 +562,8 @@ class PlaybackService : Service() {
         if (player.isPlaying) app.pausedPositionMs = player.positionMs
         else if (positionOverrideMs != null) app.pausedPositionMs = positionOverrideMs
         player.close()
+        // Do not leave the BTstack encoder polling a decoder that has been closed.
+        app.a2dp.pcmSource = null
         app.playbackPaused = true
         persistPlaybackSession(app.pausedPositionMs)
         playing = false
@@ -673,7 +687,15 @@ class PlaybackService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        // Do not stop: playback is intentionally independent of the UI task.
+        val app = application as SscApp
+        if (!app.player.isPlaying && !SystemAudioCaptureService.isCapturing()) {
+            app.logBus.log("Task removed while idle; shutting down NSSC services and releasing USB HCI")
+            app.shutdownBluetoothForIdleClose()
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+        } else {
+            app.logBus.log("Task removed while audio is active; playback service remains running")
+        }
         super.onTaskRemoved(rootIntent)
     }
 

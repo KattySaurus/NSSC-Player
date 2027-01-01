@@ -11,8 +11,9 @@ import android.widget.*
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import java.util.Locale
+import kotlin.math.roundToInt
 
-/** Import-only PEQ manager. PEQ remains a standalone stage in the PCM chain. */
+/** Clean graphic EQ editor plus the existing parametric preset importer. */
 class PeqActivity : AppCompatActivity() {
     private val app get() = applicationContext as SscApp
     private lateinit var list: LinearLayout
@@ -27,6 +28,10 @@ class PeqActivity : AppCompatActivity() {
     private val accent = 0xFFB8F36B.toInt()
     private val text = 0xFFF2F3F5.toInt()
     private val muted = 0xFF9AA1AD.toInt()
+    private val frequencies = doubleArrayOf(31.5, 63.0, 125.0, 250.0, 500.0,
+        1000.0, 2000.0, 4000.0, 8000.0, 16000.0)
+    private val frequencyLabels = arrayOf("31", "63", "125", "250", "500",
+        "1k", "2k", "4k", "8k", "16k")
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -44,7 +49,7 @@ class PeqActivity : AppCompatActivity() {
         }
         val heading = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         heading.addView(label("AUDIO PROCESSING", 10f, accent, true))
-        heading.addView(label("Parametric EQ", 25f, text, true).apply {
+        heading.addView(label("Equaliser", 25f, text, true).apply {
             setPadding(0, dp(3), 0, 0)
         })
         header.addView(heading, LinearLayout.LayoutParams(0, -2, 1f))
@@ -52,17 +57,9 @@ class PeqActivity : AppCompatActivity() {
         root.addView(header)
 
         root.addView(label(
-            "Your imported profile runs as its own processing stage. It does not alter the decoder or SSC encoder.",
+            "Shape your sound with a simple 10-band graphic EQ, or import an existing parametric profile.",
             13f, muted, false
         ).apply { setPadding(0, dp(8), 0, dp(14)) })
-
-        val formatsCard = card()
-        formatsCard.addView(label("SUPPORTED PRESET FILES", 10f, accent, true))
-        formatsCard.addView(label(
-            "Poweramp Equalizer parametric presets (.json)\nEqualizer APO filter presets (.txt)\n\nSupported filters: PK, LS/LSC and HS/HSC. Unsupported filter types are rejected rather than silently ignored.",
-            12f, text, false
-        ).apply { setPadding(0, dp(8), 0, 0) })
-        root.addView(formatsCard, marginBottom(10))
 
         val toggleCard = card()
         val toggleRow = LinearLayout(this).apply {
@@ -71,7 +68,7 @@ class PeqActivity : AppCompatActivity() {
         }
         val toggleText = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         toggleText.addView(label("Enable equalisation", 15f, text, true))
-        toggleText.addView(label("Apply the active profile during playback", 11f, muted, false)
+        toggleText.addView(label("Apply the active profile to NSSC audio", 11f, muted, false)
             .apply { setPadding(0, dp(3), 0, 0) })
         toggleRow.addView(toggleText, LinearLayout.LayoutParams(0, -2, 1f))
         val enable = Switch(this).apply {
@@ -87,7 +84,10 @@ class PeqActivity : AppCompatActivity() {
         toggleCard.addView(toggleRow)
         root.addView(toggleCard, marginBottom(10))
 
-        root.addView(actionButton("Import preset file", true) {
+        root.addView(actionButton("Create graphic EQ", true) {
+            editGraphicPreset(null)
+        }, marginBottom(8))
+        root.addView(actionButton("Import parametric preset", false) {
             picker.launch(arrayOf("*/*"))
         }.apply { contentDescription = "Import a Poweramp JSON or Equalizer APO text preset" },
             marginBottom(8))
@@ -99,9 +99,7 @@ class PeqActivity : AppCompatActivity() {
         root.addView(status)
 
         val scroll = ScrollView(this)
-        list = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-        }
+        list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         scroll.addView(list)
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
@@ -123,8 +121,7 @@ class PeqActivity : AppCompatActivity() {
                 var unique = p.name
                 var suffix = 2
                 while (profiles.any { it.name.equals(unique, true) }) {
-                    unique = "${p.name} ($suffix)"
-                    suffix++
+                    unique = "${p.name} (${suffix++})"
                 }
                 profiles.add(p.copy(name = unique))
                 names.add(unique)
@@ -148,16 +145,109 @@ class PeqActivity : AppCompatActivity() {
             if (i >= 0 && c.moveToFirst()) c.getString(i) else null
         } ?: (uri.lastPathSegment ?: "preset")
 
+    private fun editGraphicPreset(existing: PeqProfile?) {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(8), dp(18), dp(4))
+        }
+        val nameInput = EditText(this).apply {
+            setSingleLine(true)
+            hint = "Preset name"
+            setTextColor(this@PeqActivity.text)
+            setHintTextColor(this@PeqActivity.muted)
+            setText(existing?.name ?: "")
+        }
+        root.addView(nameInput, LinearLayout.LayoutParams(-1, dp(48)))
+        root.addView(label("Adjust each band from -12 to +12 dB", 12f, muted, false)
+            .apply { setPadding(0, dp(4), 0, dp(8)) })
+        val gains = frequencies.indices.map { i ->
+            existing?.filters?.minByOrNull { kotlin.math.abs(it.frequencyHz - frequencies[i]) }?.gainDb?.toFloat() ?: 0f
+        }.toMutableList()
+        frequencies.indices.forEach { i ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(0, dp(2), 0, dp(3))
+            }
+            val heading = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+            }
+            heading.addView(label("${frequencyLabels[i]} Hz", 12f, text, true),
+                LinearLayout.LayoutParams(0, -2, 1f))
+            val value = label("%.1f dB".format(Locale.US, gains[i]), 11f, accent, true)
+            heading.addView(value)
+            row.addView(heading)
+            val seek = SeekBar(this).apply {
+                max = 48
+                progress = ((gains[i] + 12f) * 2f).roundToInt().coerceIn(0, 48)
+                progressTintList = ColorStateList.valueOf(accent)
+                thumbTintList = ColorStateList.valueOf(accent)
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(bar: SeekBar?, progress: Int, fromUser: Boolean) {
+                        gains[i] = progress / 2f - 12f
+                        value.text = "%.1f dB".format(Locale.US, gains[i])
+                    }
+                    override fun onStartTrackingTouch(bar: SeekBar?) {}
+                    override fun onStopTrackingTouch(bar: SeekBar?) {}
+                })
+            }
+            row.addView(seek)
+            root.addView(row)
+        }
+        val scroll = ScrollView(this).apply {
+            addView(root)
+            layoutParams = LinearLayout.LayoutParams(-1, dp(500))
+        }
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle(if (existing == null) "New graphic EQ" else "Edit graphic EQ")
+            .setView(scroll)
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Save", null)
+            .create().also { dialog ->
+                dialog.setOnShowListener {
+                    dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                        val name = nameInput.text.toString().trim()
+                        if (name.isBlank()) {
+                            nameInput.error = "Enter a preset name"
+                            return@setOnClickListener
+                        }
+                        val profiles = PeqStore.profiles(this).toMutableList()
+                        if (profiles.any { it.name.equals(name, true) && it.name != existing?.name }) {
+                            nameInput.error = "A preset with this name already exists"
+                            return@setOnClickListener
+                        }
+                        val filters = frequencies.indices.map { i ->
+                            PeqFilter(PeqFilter.Kind.PEAK, frequencies[i],
+                                gains[i].toDouble(), 1.414, 0)
+                        }
+                        // Automatic headroom prevents positive EQ boosts from clipping.
+                        val preamp = -(gains.maxOrNull() ?: 0f).coerceAtLeast(0f).toDouble()
+                        val profile = PeqProfile(name, preamp, filters, graphic = true)
+                        val updated = if (existing == null) profiles + profile
+                            else profiles.map { if (it.name == existing.name) profile else it }
+                        PeqStore.saveProfiles(this, updated)
+                        if (PeqStore.activeName(this) == existing?.name || PeqStore.activeName(this) == null) {
+                            PeqStore.setActive(this, name)
+                        }
+                        applyActive()
+                        dialog.dismiss()
+                        refresh()
+                    }
+                }
+                dialog.show()
+            }
+    }
+
     private fun refresh() {
         list.removeAllViews()
         val profiles = PeqStore.profiles(this)
         val active = PeqStore.activeName(this)
-        status.text = if (profiles.isEmpty()) "No presets imported yet."
+        status.text = if (profiles.isEmpty()) "No presets yet."
             else "${profiles.size} preset(s) · Active: ${active ?: "none"}"
         if (profiles.isEmpty()) {
             val empty = card()
-            empty.addView(label("No profiles yet", 16f, text, true))
-            empty.addView(label("Import a supported preset to add it to your playback chain.", 12f, muted, false)
+            empty.addView(label("No presets yet", 16f, text, true))
+            empty.addView(label("Create a graphic EQ or import a parametric preset.", 12f, muted, false)
                 .apply { setPadding(0, dp(5), 0, 0) })
             list.addView(empty, marginBottom(8))
         }
@@ -174,26 +264,29 @@ class PeqActivity : AppCompatActivity() {
                 LinearLayout.LayoutParams(0, -2, 1f))
             if (isActive) titleRow.addView(label("ACTIVE", 9f, accent, true))
             item.addView(titleRow)
+            val kind = if (p.graphic) "Graphic EQ · 10 bands" else "Parametric EQ · ${p.filters.size} filters"
             item.addView(label(
-                "${"%.1f".format(Locale.US, p.preampDb)} dB preamp  ·  ${p.filters.size} filters",
+                "$kind  ·  ${"%.1f".format(Locale.US, p.preampDb)} dB preamp",
                 11f, muted, false
             ).apply { setPadding(0, dp(5), 0, dp(10)) })
-            val buttons = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-            }
-            buttons.addView(actionButton(if (isActive) "Active profile" else "Activate", !isActive) {
+            val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            buttons.addView(actionButton(if (isActive) "Active" else "Activate", !isActive) {
                 PeqStore.setActive(this@PeqActivity, p.name)
                 applyActive()
                 refresh()
-            }, LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(8) })
+            }, LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(7) })
+            if (p.graphic) {
+                buttons.addView(actionButton("Edit", false) {
+                    editGraphicPreset(p)
+                }, LinearLayout.LayoutParams(0, dp(44), 1f).apply { marginEnd = dp(7) })
+            }
             buttons.addView(actionButton("Delete", false) {
                 androidx.appcompat.app.AlertDialog.Builder(this@PeqActivity)
                     .setTitle("Delete preset?")
                     .setMessage("Delete '${p.name}'?")
                     .setNegativeButton("Cancel", null)
                     .setPositiveButton("Delete") { _, _ ->
-                        PeqStore.saveProfiles(this@PeqActivity,
-                            profiles.filterNot { it.name == p.name })
+                        PeqStore.saveProfiles(this@PeqActivity, profiles.filterNot { it.name == p.name })
                         if (active == p.name) PeqStore.setActive(this@PeqActivity, null)
                         applyActive()
                         refresh()

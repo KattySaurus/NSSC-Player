@@ -119,8 +119,11 @@ class SscApp : Application() {
     private val bluetoothRecoveryHandler = Handler(Looper.getMainLooper())
     @Volatile private var playbackRecoveryAddress: String? = null
     private var playbackRecoveryAttempts = 0
+    private var playbackRecoveryRestarted = false
     private var playbackRecoveryGeneration = 0
     private var playbackRecoveryTask: Runnable? = null
+    private var manualReconnectGeneration = 0
+    private var manualReconnectTask: Runnable? = null
     @Volatile var btstackStatus: String = "Not enabled"
         private set
     val btstack: BtstackBackend by lazy {
@@ -194,6 +197,81 @@ class SscApp : Application() {
     }
 
     /**
+     * User-requested recovery for a stale BTstack peer/profile state.
+     * Unlike automatic recovery, this is explicitly user initiated and may
+     * restart the BTstack host even when media is paused. USB HCI stays open.
+     */
+    fun reconnectBtstack(address: String): Boolean {
+        if (address.isBlank() || !btstackActive || !hci.isOpen) return false
+        bluetoothRecoveryHandler.post {
+            // Supersede any previous manual or active-playback recovery attempt.
+            manualReconnectGeneration++
+            manualReconnectTask?.let { bluetoothRecoveryHandler.removeCallbacks(it) }
+            manualReconnectTask = null
+            playbackRecoveryGeneration++
+            playbackRecoveryTask?.let { bluetoothRecoveryHandler.removeCallbacks(it) }
+            playbackRecoveryTask = null
+            playbackRecoveryAddress = null
+            playbackRecoveryAttempts = 0
+            playbackRecoveryRestarted = false
+            try {
+                if (bluetoothScanActive) {
+                    btstack.stopInquiry()
+                    bluetoothScanActive = false
+                }
+                bluetoothFlowStatus = "Resetting Bluetooth host before reconnecting…"
+                logBus.log("Manual reconnect requested for $address; restarting BTstack while retaining USB HCI")
+                if (!btstack.restart()) throw IllegalStateException("BTstack restart was rejected")
+
+                val generation = manualReconnectGeneration
+                var readinessChecks = 0
+                lateinit var task: Runnable
+                task = Runnable {
+                    if (generation != manualReconnectGeneration) return@Runnable
+                    if (!hci.isOpen || !btstack.running) {
+                        manualReconnectTask = null
+                        bluetoothFlowStatus = "Bluetooth adapter or BTstack host is unavailable"
+                        logBus.log("Manual reconnect aborted: USB HCI or BTstack host stopped")
+                        return@Runnable
+                    }
+                    if (!btstack.hostReady) {
+                        if (readinessChecks++ < 40) {
+                            bluetoothRecoveryHandler.postDelayed(task, 250L)
+                        } else {
+                            manualReconnectTask = null
+                            bluetoothFlowStatus = "BTstack initialisation timed out · retry reconnect"
+                            logBus.log("Manual reconnect timed out waiting for BTstack host readiness")
+                        }
+                        return@Runnable
+                    }
+                    try {
+                        btstack.configureAudio(a2dp.mode, a2dp.bitrate) { a2dp.pcmSource }
+                        val accepted = btstack.connect(address)
+                        bluetoothFlowStatus = if (accepted) {
+                            "Reconnecting to saved device · $address"
+                        } else {
+                            "Reconnect request rejected · tap reconnect to retry"
+                        }
+                        logBus.log("Manual reconnect after BTstack reset accepted=$accepted address=$address")
+                    } catch (t: Throwable) {
+                        bluetoothFlowStatus = "Reconnect failed · ${t.message ?: t.javaClass.simpleName}"
+                        logBus.log("Manual BTstack reconnect failed safely: ${t.stackTraceToString().take(1000)}")
+                    } finally {
+                        manualReconnectTask = null
+                    }
+                }
+                manualReconnectTask = task
+                bluetoothRecoveryHandler.postDelayed(task, 250L)
+            } catch (t: Throwable) {
+                manualReconnectTask = null
+                bluetoothFlowStatus = "BTstack reset failed · ${t.message ?: t.javaClass.simpleName}"
+                logBus.log("Manual BTstack reset failed safely: ${t.stackTraceToString().take(1000)}")
+            }
+        }
+        return true
+    }
+
+    /**
      * Recover an unexpected BTstack peer disconnect only when NSSC media was
      * actively playing at the instant the link dropped. Paused/stopped sessions
      * are left alone so Android can own the earbuds without NSSC reclaiming them.
@@ -207,6 +285,7 @@ class SscApp : Application() {
             if (playbackRecoveryAddress != null) return@post
             playbackRecoveryAddress = address
             playbackRecoveryAttempts = 0
+            playbackRecoveryRestarted = false
             logBus.log("Unexpected Bluetooth disconnect during active playback; bounded recovery started for $address")
             schedulePlaybackReconnectRetry("unexpected disconnect", 1200L)
         }
@@ -230,6 +309,24 @@ class SscApp : Application() {
                 }
                 if (!btstack.running || !hci.isOpen) {
                     cancelPlaybackReconnect("Bluetooth host or USB adapter unavailable", disconnect = false)
+                    return@Runnable
+                }
+                // A dropped peer can leave native profile state wedged. Restart the
+                // host once per active-playback recovery episode while keeping USB open.
+                if (!playbackRecoveryRestarted) {
+                    playbackRecoveryRestarted = true
+                    try {
+                        logBus.log("Restarting BTstack after unexpected active-playback disconnect")
+                        if (!btstack.restart()) throw IllegalStateException("BTstack restart was rejected")
+                        schedulePlaybackReconnectRetry("BTstack restart settling", 1800L)
+                    } catch (t: Throwable) {
+                        logBus.log("BTstack recovery restart failed safely: ${t.javaClass.simpleName}: ${t.message}")
+                        schedulePlaybackReconnectRetry("BTstack restart failed", 2500L)
+                    }
+                    return@Runnable
+                }
+                if (!btstack.hostReady) {
+                    schedulePlaybackReconnectRetry("waiting for BTstack host readiness", 1000L)
                     return@Runnable
                 }
                 if (playbackRecoveryAttempts >= 3) {
@@ -282,9 +379,38 @@ class SscApp : Application() {
             playbackRecoveryTask = null
             playbackRecoveryAddress = null
             playbackRecoveryAttempts = 0
+            playbackRecoveryRestarted = false
             if (hadRecovery) {
                 logBus.log("Automatic Bluetooth recovery cancelled: $reason")
                 if (disconnect && btstack.running) btstack.disconnect()
+            }
+        }
+    }
+
+    /** Release USB Bluetooth only when the app task is actually closed while idle. */
+    fun shutdownBluetoothForIdleClose() {
+        bluetoothRecoveryHandler.post {
+            if (player.isPlaying || SystemAudioCaptureService.isCapturing()) {
+                logBus.log("Idle-close Bluetooth shutdown suppressed because audio is active")
+                return@post
+            }
+            playbackRecoveryGeneration++
+            playbackRecoveryTask?.let { bluetoothRecoveryHandler.removeCallbacks(it) }
+            playbackRecoveryTask = null
+            playbackRecoveryAddress = null
+            playbackRecoveryAttempts = 0
+            playbackRecoveryRestarted = false
+            try {
+                if (btstackActive) {
+                    btstack.stop()
+                    btstackActive = false
+                    btstackStatus = "Stopped while app task is closed"
+                }
+            } catch (t: Throwable) {
+                logBus.log("BTstack idle shutdown failed safely: ${t.javaClass.simpleName}: ${t.message}")
+            }
+            try { hci.close() } catch (t: Throwable) {
+                logBus.log("USB HCI idle shutdown failed safely: ${t.javaClass.simpleName}: ${t.message}")
             }
         }
     }
