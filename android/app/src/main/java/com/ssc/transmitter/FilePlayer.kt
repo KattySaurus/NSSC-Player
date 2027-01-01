@@ -716,6 +716,15 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
             var waitingSinceNs = 0L
             var lastWaitLogNs = 0L
             while (true) {
+                // Explicit close/pause is not natural EOF: discard queued PCM so the
+                // encoder cannot drain stale samples after playback has been stopped.
+                if (!running && !naturalEof) {
+                    ringCount = 0
+                    ringRead = ringWrite
+                    ringPrimed = false
+                    ringLock.notifyAll()
+                    break
+                }
                 val terminal = !running || eof
                 if (terminal && ringCount == 0) {
                     if (naturalEof && !finishNotified) {
@@ -847,6 +856,15 @@ class FilePlayer(private val context: Context) : A2dpSource.PcmSource, FlacPcmSi
             var waitingSinceNs = 0L
             var lastWaitLogNs = 0L
             while (true) {
+                // Explicit close/pause is not natural EOF: discard queued PCM so the
+                // encoder cannot drain stale samples after playback has been stopped.
+                if (!running && !naturalEof) {
+                    ringCount = 0
+                    ringRead = ringWrite
+                    ringPrimed = false
+                    ringLock.notifyAll()
+                    break
+                }
                 val terminal = !running || eof
                 if (terminal && ringCount == 0) {
                     if (naturalEof && !finishNotified) { finishNotified = true; notifyFinished = true }
