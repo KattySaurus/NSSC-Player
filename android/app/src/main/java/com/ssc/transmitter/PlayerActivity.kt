@@ -482,7 +482,7 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun playTrack(track: Track, positionMs: Long = 0L, startPlayback: Boolean = true) {
         PlaybackService.requestTrack(this, track, positionMs, startPlayback)
-        loadArtwork(track)
+        ensurePlayerArtwork(track)
     }
 
     private fun ensurePlayerArtwork(track: Track) {
