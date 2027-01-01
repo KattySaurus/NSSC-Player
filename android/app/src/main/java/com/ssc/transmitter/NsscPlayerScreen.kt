@@ -117,6 +117,7 @@ fun NsscPlayerScreen(
     onImportPlaylist: () -> Unit,
     onExportPlaylist: () -> Unit,
     onSleepTimer: (Int) -> Unit,
+    onSystemMode: () -> Unit,
     onFolderClick: (String) -> Unit,
     onFolderPlay: (String, Boolean) -> Unit,
     onTrackClick: (Track) -> Unit,
@@ -128,6 +129,7 @@ fun NsscPlayerScreen(
     onConnectBluetooth: (String) -> Unit,
     onDisconnectBluetooth: () -> Unit,
     onEqualizer: () -> Unit,
+    onSystemMode: () -> Unit,
     onSettings: () -> Unit
 ) {
     BackHandler(enabled = state.tab != PlayerTab.NOW_PLAYING) {
@@ -163,11 +165,11 @@ fun NsscPlayerScreen(
             modifier = Modifier.fillMaxSize().padding(insets)
                 .background(NsscBackground)
         ) {
-            TopBar(onEqualizer, onSettings, onSleepTimer)
+            TopBar(onEqualizer, onSettings, onSystemMode)
             when (state.tab) {
                 PlayerTab.NOW_PLAYING -> NowPlayingScreen(
                     state, onPlayPause, onPrevious, onNext, onSeek, onVolume,
-                    onTabChange, onRemoveQueuedTrack, onMoveQueuedTrack
+                    onTabChange, onRemoveQueuedTrack, onMoveQueuedTrack, onSleepTimer
                 )
                 PlayerTab.LIBRARY -> LibraryScreen(
                     state, onPickFolder, onRescan, onImportPlaylist, onExportPlaylist,
@@ -183,7 +185,7 @@ fun NsscPlayerScreen(
 
 @Composable
 private fun TopBar(onEqualizer: () -> Unit, onSettings: () -> Unit,
-                   onSleepTimer: (Int) -> Unit) {
+                   onSystemMode: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(start = 18.dp, end = 14.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -205,51 +207,21 @@ private fun TopBar(onEqualizer: () -> Unit, onSettings: () -> Unit,
             Text("SSC. No Samsung needed.", fontSize = 10.sp,
                 color = NsscMuted, maxLines = 1, softWrap = false)
         }
+        Button(
+            onClick = onSystemMode,
+            modifier = Modifier.height(42.dp),
+            contentPadding = PaddingValues(horizontal = 11.dp, vertical = 0.dp)
+        ) {
+            Icon(Icons.Rounded.SwapHoriz, contentDescription = null,
+                modifier = Modifier.size(17.dp))
+            Spacer(Modifier.width(5.dp))
+            Text("System", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        }
         Surface(color = NsscSurface, shape = RoundedCornerShape(13.dp)) {
             IconButton(onClick = onEqualizer, modifier = Modifier.size(42.dp)) {
                 Icon(Icons.Rounded.Equalizer, contentDescription = "Equalizer",
                     tint = NsscAccent, modifier = Modifier.size(21.dp))
             }
-        }
-        var timerDialog by remember { mutableStateOf(false) }
-        var timerMinutes by remember { mutableFloatStateOf(30f) }
-        Surface(color = NsscSurface, shape = RoundedCornerShape(13.dp)) {
-            IconButton(onClick = { timerDialog = true }, modifier = Modifier.size(42.dp)) {
-                Icon(Icons.Rounded.Bedtime, contentDescription = "Sleep timer",
-                    tint = NsscMuted, modifier = Modifier.size(20.dp))
-            }
-        }
-        if (timerDialog) {
-            AlertDialog(
-                onDismissRequest = { timerDialog = false },
-                title = { Text("Sleep timer") },
-                text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Pause playback after ${timerMinutes.roundToInt()} minutes")
-                        Slider(value = timerMinutes, onValueChange = { timerMinutes = it },
-                            valueRange = 1f..180f, steps = 178)
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("1 min", color = NsscMuted, fontSize = 11.sp)
-                            Text("3 hours", color = NsscMuted, fontSize = 11.sp)
-                        }
-                    }
-                },
-                confirmButton = {
-                    TextButton(onClick = {
-                        timerDialog = false
-                        onSleepTimer(timerMinutes.roundToInt())
-                    }) { Text("Start timer") }
-                },
-                dismissButton = {
-                    Row {
-                        TextButton(onClick = {
-                            timerDialog = false
-                            onSleepTimer(0)
-                        }) { Text("Cancel timer") }
-                        TextButton(onClick = { timerDialog = false }) { Text("Close") }
-                    }
-                }
-            )
         }
         Surface(color = NsscSurface, shape = RoundedCornerShape(13.dp)) {
             IconButton(onClick = onSettings, modifier = Modifier.size(42.dp)) {
@@ -270,9 +242,12 @@ private fun NowPlayingScreen(
     onVolume: (Int) -> Unit,
     onTabChange: (PlayerTab) -> Unit,
     onRemoveQueuedTrack: (Int) -> Unit,
-    onMoveQueuedTrack: (Int, Int) -> Unit
+    onMoveQueuedTrack: (Int, Int) -> Unit,
+    onSleepTimer: (Int) -> Unit
 ) {
     var queueDialogOpen by remember { mutableStateOf(false) }
+    var timerDialogOpen by remember { mutableStateOf(false) }
+    var timerMinutes by remember { mutableFloatStateOf(30f) }
     val track = state.currentTrack
     val artworkSwipe = remember { Animatable(0f) }
     val swipeScope = rememberCoroutineScope()
@@ -382,6 +357,9 @@ private fun NowPlayingScreen(
             if (state.shuffleScope != ShuffleScope.OFF) {
                 Icon(Icons.Rounded.Shuffle, "Shuffle active", tint = NsscAccent)
             }
+            IconButton(onClick = { timerDialogOpen = true }) {
+                Icon(Icons.Rounded.Bedtime, "Sleep timer", tint = NsscMuted)
+            }
             IconButton(onClick = { queueDialogOpen = true }) {
                 Icon(Icons.Rounded.QueueMusic, "Open playback queue",
                     tint = if (state.queuedTracks.isNotEmpty()) NsscAccent else NsscMuted)
@@ -469,6 +447,38 @@ private fun NowPlayingScreen(
         )
 
 
+        if (timerDialogOpen) {
+            AlertDialog(
+                onDismissRequest = { timerDialogOpen = false },
+                title = { Text("Sleep timer") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Pause playback after ${timerMinutes.roundToInt()} minutes")
+                        Slider(value = timerMinutes, onValueChange = { timerMinutes = it },
+                            valueRange = 1f..180f, steps = 178)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("1 min", color = NsscMuted, fontSize = 11.sp)
+                            Text("3 hours", color = NsscMuted, fontSize = 11.sp)
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        timerDialogOpen = false
+                        onSleepTimer(timerMinutes.roundToInt())
+                    }) { Text("Start timer") }
+                },
+                dismissButton = {
+                    Row {
+                        TextButton(onClick = {
+                            timerDialogOpen = false
+                            onSleepTimer(0)
+                        }) { Text("Cancel timer") }
+                        TextButton(onClick = { timerDialogOpen = false }) { Text("Close") }
+                    }
+                }
+            )
+        }
         if (queueDialogOpen) {
             AlertDialog(
                 onDismissRequest = { queueDialogOpen = false },
