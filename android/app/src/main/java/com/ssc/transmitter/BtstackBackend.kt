@@ -360,6 +360,12 @@ class BtstackBackend(private val context: Context, private val hci: UsbHciManage
                     val source = pcmProvider?.invoke()
                     // An idle, connected A2DP stream is not an underrun.
                     if (source == null) {
+                        // A null source means playback is deliberately paused or
+                        // the decoder is being replaced. Park the media clock so
+                        // resume starts a fresh pacing epoch instead of inheriting
+                        // a deadline from before the background pause.
+                        clockStarted = false
+                        deadline = 0L
                         try { Thread.sleep(20) } catch (_: InterruptedException) { break }
                         continue
                     }
