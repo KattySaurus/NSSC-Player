@@ -13,7 +13,12 @@ data class PeqFilter(
 ) {
     enum class Kind { PEAK, LOW_SHELF, HIGH_SHELF }
 }
-data class PeqProfile(val name: String, val preampDb: Double, val filters: List<PeqFilter>)
+data class PeqProfile(
+    val name: String,
+    val preampDb: Double,
+    val filters: List<PeqFilter>,
+    val graphic: Boolean = false
+)
 
 /** Strict import-only readers. Unsupported filter shapes are rejected, never approximated. */
 object PeqParser {
@@ -159,7 +164,8 @@ object PeqStore {
                     PeqFilter(PeqFilter.Kind.valueOf(b.getString("kind")), b.getDouble("frequency"),
                         b.getDouble("gain"), b.getDouble("q"), b.optInt("channels", 0))
                 }
-                PeqProfile(o.getString("name"), o.optDouble("preamp", 0.0), filters)
+                PeqProfile(o.getString("name"), o.optDouble("preamp", 0.0), filters,
+                    o.optBoolean("graphic", false))
             } catch (_: Exception) { null }
         }
     }
@@ -171,7 +177,8 @@ object PeqStore {
                 filters.put(JSONObject().put("kind", b.kind.name).put("frequency", b.frequencyHz)
                     .put("gain", b.gainDb).put("q", b.q).put("channels", b.channels))
             }
-            array.put(JSONObject().put("name", p.name).put("preamp", p.preampDb).put("filters", filters))
+            array.put(JSONObject().put("name", p.name).put("preamp", p.preampDb)
+                .put("filters", filters).put("graphic", p.graphic))
         }
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("profiles", array.toString()).apply()
     }
