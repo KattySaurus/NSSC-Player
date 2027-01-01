@@ -760,8 +760,7 @@ class SettingsActivity : AppCompatActivity() {
         connectButton.text = "Connecting…"
         pairingHint.text = "Connecting to $addr. Keep the earbuds awake and nearby."
         val accepted = if (app.btstackActive) {
-            app.btstack.configureAudio(a2dp.mode, a2dp.bitrate) { a2dp.pcmSource }
-            app.btstack.connect(addr)
+            app.reconnectBtstack(addr)
         } else a2dp.connect(addr)
         if (!accepted) {
             connectPending = false
