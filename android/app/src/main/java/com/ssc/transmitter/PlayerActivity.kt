@@ -178,6 +178,9 @@ class PlayerActivity : AppCompatActivity() {
                     onEqualizer = {
                         startActivity(Intent(this, PeqActivity::class.java))
                     },
+                    onSystemMode = {
+                        startActivity(Intent(this, SystemModeActivity::class.java))
+                    },
                     onSettings = {
                         startActivity(Intent(this, SettingsActivity::class.java))
                     }
