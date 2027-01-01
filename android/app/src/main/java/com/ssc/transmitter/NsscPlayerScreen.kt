@@ -129,7 +129,6 @@ fun NsscPlayerScreen(
     onConnectBluetooth: (String) -> Unit,
     onDisconnectBluetooth: () -> Unit,
     onEqualizer: () -> Unit,
-    onSystemMode: () -> Unit,
     onSettings: () -> Unit
 ) {
     BackHandler(enabled = state.tab != PlayerTab.NOW_PLAYING) {
