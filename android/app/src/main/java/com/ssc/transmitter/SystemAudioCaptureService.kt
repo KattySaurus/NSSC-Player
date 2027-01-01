@@ -219,7 +219,17 @@ class SystemAudioCaptureService : Service() {
                                 }
                                 val converted = if (resampler == null) input
                                     else resampler.process(input, 2, 48000, mode.sampleRate)
-                                if (converted.isNotEmpty()) pcmSource.offer(converted, converted.size)
+                                if (converted.isNotEmpty()) {
+                                    // System mode uses the same PEQ chain and player gain as local playback.
+                                    val processor = app.player.peqProcessor
+                                    if (processor != null) {
+                                        processor.process(converted, app.player.volumePercent, mode.sampleRate)
+                                    } else {
+                                        val gain = app.player.volumePercent.coerceIn(0, 100) / 100f
+                                        if (gain != 1f) for (i in converted.indices) converted[i] *= gain
+                                    }
+                                    pcmSource.offer(converted, converted.size)
+                                }
                             } else if (read < 0 && captureEncoding == AudioFormat.ENCODING_PCM_FLOAT) {
                                 app.logBus.log("Float playback capture read failed ($read); retrying with PCM16")
                                 try { audioRecord.stop() } catch (_: Exception) {}
